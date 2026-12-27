@@ -1,4 +1,4 @@
-.zjmk {
+.markup {
   --mk-card: #fff;
   --mk-text: #242330;
   --mk-muted: #727382;
@@ -21,7 +21,7 @@
   box-sizing: border-box;
   font-size: 14px;
 }
-html[data-theme='dark'] .zjmk {
+html[data-theme='dark'] .markup {
   --mk-card: #22222c;
   --mk-bg: #181820;
   --mk-line: #383842;
@@ -30,24 +30,24 @@ html[data-theme='dark'] .zjmk {
   --mk-focus: #aa9eff;
   --mk-error: #ff8a9d;
 }
-.zjmk::backdrop {
+.markup::backdrop {
   background: #11102575;
   backdrop-filter: blur(5px);
 }
-.zjmk .zjmk-head,
-.zjmk .zjmk-actions,
-.zjmk-tools,
-.zjmk-head h2,
-.zjmk-palette,
-.zjmk-tools label,
-.zjmk-history,
-.zjmk button {
+.markup .markup-head,
+.markup .markup-actions,
+.markup-tools,
+.markup-head h2,
+.markup-palette,
+.markup-tools label,
+.markup-history,
+.markup button {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.zjmk .zjmk-head,
-.zjmk .zjmk-actions {
+.markup .markup-head,
+.markup .markup-actions {
   height: auto;
   background: none;
   border: 0;
@@ -55,15 +55,15 @@ html[data-theme='dark'] .zjmk {
   position: static;
   justify-content: space-between;
 }
-.zjmk-head h2 {
+.markup-head h2 {
   font-size: 18px;
   font-weight: 650;
   margin: 0;
 }
-.zjmk-head h2 svg {
+.markup-head h2 svg {
   color: var(--mk-focus);
 }
-.zjmk button {
+.markup button {
   cursor: pointer;
   font: inherit;
   color: inherit;
@@ -74,28 +74,28 @@ html[data-theme='dark'] .zjmk {
   padding: 8px;
   white-space: nowrap;
 }
-.zjmk button:disabled {
+.markup button:disabled {
   opacity: 0.43;
   cursor: default;
 }
-.zjmk button:enabled:hover {
+.markup button:enabled:hover {
   background: var(--mk-bg);
 }
-.zjmk button:focus-visible {
+.markup button:focus-visible {
   outline: 2px solid var(--mk-focus);
   outline-offset: 2px;
 }
-.zjmk .zjmk-tip,
-.zjmk .zjmk-error {
+.markup .markup-tip,
+.markup .markup-error {
   color: var(--mk-muted);
   margin: 4px 0 16px;
   line-height: 1.6;
 }
-.zjmk .zjmk-error,
-.zjmk-stage [role='alert'] {
+.markup .markup-error,
+.markup-stage [role='alert'] {
   color: var(--mk-error);
 }
-.zjmk-stage {
+.markup-stage {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
@@ -110,15 +110,15 @@ html[data-theme='dark'] .zjmk {
   overflow: hidden;
   user-select: none;
 }
-.zjmk-sheet {
+.markup-sheet {
   position: relative;
   max-width: 100%;
   line-height: 0;
 }
-.zjmk-sheet[hidden] {
+.markup-sheet[hidden] {
   display: none;
 }
-.zjmk-sheet img {
+.markup-sheet img {
   display: block;
   max-width: 100%;
   max-height: clamp(148px, 100dvh - 310px, 620px);
@@ -127,7 +127,7 @@ html[data-theme='dark'] .zjmk {
   pointer-events: none;
   image-orientation: from-image;
 }
-.zjmk-sheet canvas {
+.markup-sheet canvas {
   position: absolute;
   display: block;
   inset: 0;
@@ -137,36 +137,36 @@ html[data-theme='dark'] .zjmk {
   touch-action: none;
   -webkit-touch-callout: none;
 }
-.zjmk-tools {
+.markup-tools {
   flex-wrap: wrap;
   padding: 12px 0;
   gap: 8px 20px;
 }
-.zjmk-palette {
+.markup-palette {
   gap: 2px;
 }
-.zjmk-palette button {
+.markup-palette button {
   padding: 6px;
   border-radius: 50%;
 }
-.zjmk-palette span {
+.markup-palette span {
   width: 21px;
   height: 21px;
   border-radius: 50%;
   box-shadow: 0 0 0 1px #15131c0a inset;
 }
-.zjmk-palette button[aria-pressed='true'] span {
+.markup-palette button[aria-pressed='true'] span {
   outline: 2px solid var(--mk-text);
   outline-offset: 2px;
 }
-.zjmk-tools label {
+.markup-tools label {
   font-size: 13px;
   font-weight: 500;
   flex: 1;
   color: var(--mk-muted);
   white-space: nowrap;
 }
-.zjmk-tools input[type='range'] {
+.markup-tools input[type='range'] {
   width: 95px;
   min-width: 56px;
   max-width: 146px;
@@ -177,44 +177,44 @@ html[data-theme='dark'] .zjmk {
   accent-color: #6953e8;
   touch-action: none;
 }
-.zjmk-history {
+.markup-history {
   margin-left: auto;
 }
-.zjmk .zjmk-actions {
+.markup .markup-actions {
   border-top: 1px solid var(--mk-line);
   padding-top: 16px;
   justify-content: flex-end;
 }
-.zjmk .zjmk-actions button {
+.markup .markup-actions button {
   padding: 0 18px;
   min-height: 40px;
   border: 1px solid var(--mk-line);
 }
-.zjmk .zjmk-actions .zjmk-apply {
+.markup .markup-actions .markup-apply {
   background: #6953e8;
   border-color: transparent;
   color: white;
   font-weight: 600;
 }
-.zjmk .zjmk-actions .zjmk-apply:enabled:hover {
+.markup .markup-actions .markup-apply:enabled:hover {
   background: #5942d7;
 }
 @media (max-width: 600px) {
-  .zjmk {
+  .markup {
     padding: 12px 14px 14px;
     border-radius: 15px;
   }
-  .zjmk .zjmk-tip {
+  .markup .markup-tip {
     font-size: 13px;
     margin-bottom: 12px;
   }
-  .zjmk-sheet img {
+  .markup-sheet img {
     max-height: max(148px, 100dvh - 350px);
   }
-  .zjmk-tools {
+  .markup-tools {
     gap: 6px 12px;
   }
-  .zjmk-history {
+  .markup-history {
     width: 100%;
     justify-content: flex-end;
   }

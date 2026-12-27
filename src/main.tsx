@@ -44,6 +44,7 @@ import {
 import { Composer, type Draft } from './Composer'
 import Keys from './Keys'
 import { Modal, Picture } from './ui'
+import { previousSite, projectName, storageKeys } from './storage'
 import { VAULT } from './vault'
 
 function elapsed(seconds: number) {
@@ -76,7 +77,7 @@ function Waiting({ preview }: { preview?: Blob }) {
 
 function App() {
   const [library, setLibrary] = useState(false)
-  const [dark, setDark] = useState(() => prefs.get('zj:theme') === 'dark')
+  const [dark, setDark] = useState(() => prefs.get(storageKeys.theme) === 'dark')
   const [key, setKey] = useState('')
   const [keyOpen, setKeyOpen] = useState(false)
   const [locked, setLocked] = useState(() => !!prefs.get(VAULT))
@@ -93,7 +94,7 @@ function App() {
   const [storageIssue, setStorageIssue] = useState('')
   const [term, setTerm] = useState('')
   const [stars, setStars] = useState(false)
-  const [keep, setKeep] = useState(() => prefs.get('zj:keep') !== 'off')
+  const [keep, setKeep] = useState(() => prefs.get(storageKeys.keep) !== 'off')
   const [unsaved, setUnsaved] = useState<string[]>([])
   const noticeTimer = useRef<number | undefined>(undefined)
   const request = useRef<AbortController | null>(null)
@@ -111,7 +112,7 @@ function App() {
   }
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-    prefs.set('zj:theme', dark ? 'dark' : 'light')
+    prefs.set(storageKeys.theme, dark ? 'dark' : 'light')
   }, [dark])
   useEffect(() => {
     readGallery()
@@ -130,7 +131,7 @@ function App() {
     return () => window.removeEventListener('storage', storage)
   }, [])
   useEffect(() => {
-    if (!prefs.set('zj:settings', JSON.stringify(draft.settings)))
+    if (!prefs.set(storageKeys.settings, JSON.stringify(draft.settings)))
       setStorageIssue('浏览器未允许本机存储，设置不会保留。')
   }, [draft.settings])
   function change(delta: Partial<Draft>) {
@@ -339,14 +340,14 @@ function App() {
         <div className="container head">
           <button
             className="brand"
-            aria-label="造景首页"
+            aria-label={projectName + ' 首页'}
             onClick={() => {
               visit(false)
               choose()
             }}
           >
             <img src="/logo.svg" width={36} height={36} alt="" />
-            <strong>造景</strong>
+            <strong>{projectName}</strong>
           </button>
           <nav>
             <button aria-pressed={!library} onClick={() => visit(false)}>
@@ -376,6 +377,15 @@ function App() {
           </div>
         </div>
       </header>
+      {previousSite && (
+        <aside className="oldOrigin">
+          当前为旧网址，已保存的密钥、设置和作品仍可在这里使用。
+          <a href="https://gpt-image-webui-ailoha.vercel.app" target="_blank" rel="noreferrer">
+            打开新网址
+          </a>{' '}
+          后需单独配置。
+        </aside>
+      )}
       {storageIssue && (
         <div role="alert" className="container alert">
           {storageIssue}
@@ -537,7 +547,7 @@ function App() {
                   onChange={(e) => {
                     const next = e.target.checked
                     setKeep(next)
-                    if (!prefs.set('zj:keep', next ? 'on' : 'off')) notify('偏好只在本页生效')
+                    if (!prefs.set(storageKeys.keep, next ? 'on' : 'off')) notify('偏好只在本页生效')
                   }}
                 />
                 在本机保存新作品及提示词

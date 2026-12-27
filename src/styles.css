@@ -288,9 +288,20 @@ a svg {
   gap: 10px;
 }
 .brand strong {
-  font-size: 23px;
-  font-weight: 750;
-  letter-spacing: 1.5px;
+  font-size: 21px;
+  font-weight: 680;
+  letter-spacing: -0.55px;
+}
+.oldOrigin {
+  padding: 9px 16px;
+  color: var(--body);
+  background: var(--tint);
+  text-align: center;
+  font-size: 13px;
+}
+.oldOrigin a {
+  margin-left: 0.5em;
+  text-decoration: underline;
 }
 nav {
   height: 100%;
@@ -1349,8 +1360,8 @@ kbd {
     height: 30px;
   }
   .brand strong {
-    font-size: 19px;
-    letter-spacing: 0.8px;
+    font-size: 16px;
+    letter-spacing: -0.45px;
   }
   nav {
     gap: 14px;
@@ -1540,6 +1551,35 @@ kbd {
   }
   .promptFoot small {
     font-size: 11px;
+  }
+}
+@media (max-width: 435px) {
+  .head nav {
+    gap: 8px;
+  }
+  .head nav button svg {
+    display: none;
+  }
+  .brand strong {
+    font-size: 15px;
+  }
+  .brand img {
+    width: 26px;
+    height: 26px;
+  }
+}
+@media (max-width: 357px) {
+  .brand img {
+    display: none;
+  }
+  .brand strong {
+    font-size: 14px;
+  }
+  .head nav {
+    gap: 3px;
+  }
+  .headActions {
+    gap: 1px;
   }
 }
 @media (max-width: 380px) {

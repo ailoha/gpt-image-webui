@@ -1,3 +1,4 @@
+import { galleryDatabase, projectName, storageKeys } from './storage'
 import type { Settings } from './api'
 import DOMPurify from 'dompurify'
 
@@ -79,7 +80,7 @@ export const prefs = {
 }
 export function restoreSettings(): Settings {
   try {
-    const data = JSON.parse(prefs.get('zj:settings') || '{}')
+    const data = JSON.parse(prefs.get(storageKeys.settings) || '{}')
     return Object.fromEntries(
       Object.entries(defaults).map(([key, value]) => [
         key,
@@ -94,7 +95,7 @@ export function restoreSettings(): Settings {
 let connection: Promise<IDBDatabase> | undefined
 function db() {
   return (connection ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('zaojing', 1)
+    const request = indexedDB.open(galleryDatabase, 1)
     request.onupgradeneeded = () => request.result.createObjectStore('gallery', { keyPath: 'id' })
     request.onerror = () => reject(request.error)
     request.onsuccess = () => resolve(request.result)
@@ -144,7 +145,7 @@ export function download(item: Artwork) {
   const a = document.createElement('a')
   const url = URL.createObjectURL(item.blob)
   a.href = url
-  a.download = 'zaojing-' + item.id.slice(0, 8) + '.' + item.settings.output_format
+  a.download = projectName + '-' + item.id.slice(0, 8) + '.' + item.settings.output_format
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 30000)
 }

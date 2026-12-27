@@ -135,7 +135,7 @@ async function exercise(width, height) {
   }
   const select = (name, v) => page.getByRole('combobox', { name, exact: true }).selectOption(v)
   const prompt = page.locator('#prompt')
-  const vault = () => page.evaluate(() => localStorage.getItem('zj:key:v1'))
+  const vault = () => page.evaluate(() => localStorage.getItem('gpt-image-webui:key:v1'))
   const toast = (text) => page.getByText(text, { exact: false }).first().waitFor()
   const fit = async (label) => {
     const details = await page.evaluate(() => {
@@ -164,6 +164,8 @@ async function exercise(width, height) {
   }
   try {
     await page.goto(origin)
+    assert.match(await page.title(), /^gpt-image-webui /)
+    assert.equal(await page.locator('.brand strong').innerText(), 'gpt-image-webui')
     await prompt.waitFor()
     png = await page.evaluate(() => {
       const c = document.createElement('canvas')
@@ -238,7 +240,7 @@ async function exercise(width, height) {
     await btn('取消收藏').waitFor()
     const download = page.waitForEvent('download')
     await click('下载')
-    assert((await download).suggestedFilename().endsWith('.png'))
+    assert.match((await download).suggestedFilename(), /^gpt-image-webui-[0-9a-f]{8}\.png$/)
     await click('继续编辑')
     await prompt.fill('mock edit')
     await page

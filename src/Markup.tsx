@@ -208,8 +208,8 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
   return (
     <dialog
       ref={dialog}
-      className="zjmk"
-      aria-labelledby="zjmk-title"
+      className="markup"
+      aria-labelledby="markup-title"
       onCancel={(event) => {
         event.preventDefault()
         onClose()
@@ -222,8 +222,8 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
         }
       }}
     >
-      <header className="zjmk-head">
-        <h2 id="zjmk-title">
+      <header className="markup-head">
+        <h2 id="markup-title">
           <Brush size={19} />
           标注参考图
         </h2>
@@ -231,10 +231,10 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
           <X size={20} />
         </button>
       </header>
-      <p className="zjmk-tip">在首图上圈出要修改的位置，再用提示词说明改动和需要保留的细节。</p>
-      <div className="zjmk-stage">
+      <p className="markup-tip">在首图上圈出要修改的位置，再用提示词说明改动和需要保留的细节。</p>
+      <div className="markup-stage">
         {!ready && !error && <span role="status">正在载入图片…</span>}
-        <div className="zjmk-sheet" hidden={!ready}>
+        <div className="markup-sheet" hidden={!ready}>
           <img ref={photo} alt="首张参考图" draggable={false} />
           <canvas
             ref={layer}
@@ -249,8 +249,8 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
         {!ready && error && <span role="alert">{error}</span>}
       </div>
       {ready && (
-        <div className="zjmk-tools">
-          <div className="zjmk-palette" role="group" aria-label="画笔颜色">
+        <div className="markup-tools">
+          <div className="markup-palette" role="group" aria-label="画笔颜色">
             {inks.map(([label, value]) => (
               <button
                 key={label}
@@ -274,7 +274,7 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
               onChange={(event) => setSize(event.target.valueAsNumber)}
             />
           </label>
-          <div className="zjmk-history">
+          <div className="markup-history">
             <button type="button" title="撤销 (⌘/Ctrl + Z)" disabled={!canUndo || saving} onClick={undo}>
               <Undo2 size={16} />
               撤销
@@ -296,17 +296,17 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
         </div>
       )}
       {ready && error && (
-        <p className="zjmk-error" role="alert">
+        <p className="markup-error" role="alert">
           {error}
         </p>
       )}
-      <footer className="zjmk-actions">
+      <footer className="markup-actions">
         <button type="button" onClick={onClose}>
           取消
         </button>
         <button
           type="button"
-          className="zjmk-apply"
+          className="markup-apply"
           disabled={!ready || saving || (!initial && !hasInk)}
           onClick={apply}
         >
