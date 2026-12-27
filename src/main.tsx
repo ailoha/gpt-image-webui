@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactEventHandler } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowUpLeft,
@@ -75,6 +75,18 @@ function Waiting({ preview }: { preview?: Blob }) {
   )
 }
 
+function imageInfo(item: Artwork, measured?: string) {
+  const { output_format, size } = item.settings
+  if (output_format === 'svg') return 'SVG · 矢量图'
+  const format = output_format.toUpperCase()
+  if (!measured) return format
+  const actual = measured.replace('x', ' × ')
+  const label = output_format === 'gif' ? '每帧 ' : ''
+  if (size !== 'auto' && size !== measured)
+    return format + ' · ' + label + '实际 ' + actual + ' · 请求 ' + size.replace('x', ' × ')
+  return format + ' · ' + label + actual + ' px'
+}
+
 function App() {
   const [library, setLibrary] = useState(false)
   const [dark, setDark] = useState(() => prefs.get(storageKeys.theme) === 'dark')
@@ -85,6 +97,7 @@ function App() {
   const [sample, setSample] = useState(0)
   const [items, setItems] = useState<Artwork[]>([])
   const [selected, setSelected] = useState<string>()
+  const [measured, setMeasured] = useState<{ id: string; size: string }>()
   const [expanded, setExpanded] = useState(false)
   const [deleting, setDeleting] = useState<Artwork>()
   const [preview, setPreview] = useState<Blob>()
@@ -327,6 +340,19 @@ function App() {
       </div>
     )
   }
+  const readDimensions: ReactEventHandler<HTMLImageElement> = ({ currentTarget: image }) => {
+    if (!current || current.settings.output_format === 'svg' || !image.naturalWidth || !image.naturalHeight)
+      return
+    const size = image.naturalWidth + 'x' + image.naturalHeight
+    setMeasured((prev) => (prev?.id === current.id && prev.size === size ? prev : { id: current.id, size }))
+  }
+  const metadata = current && (
+    <span className="muted" aria-live="polite">
+      {unsaved.includes(current.id) ? '仅本页 · ' : ''}
+      {imageInfo(current, measured?.id === current.id ? measured.size : undefined)}
+      {current.batchCost !== undefined ? ' · 本批约 ' + dollars(current.batchCost) : ''}
+    </span>
+  )
   const useButton = (
     <button className="use" onClick={() => useSample(sample)}>
       <ArrowUpLeft />
@@ -472,6 +498,7 @@ function App() {
                       key={current?.id || art.url}
                       src={current?.blob || art.url}
                       alt={current ? '生成的图像' : art.title}
+                      onLoad={readDimensions}
                     />
                     <span className="expandIcon">
                       <Expand />
@@ -489,12 +516,7 @@ function App() {
                 </div>
                 {current && (
                   <div className="resultbar row between wrap">
-                    <span className="muted">
-                      {unsaved.includes(current.id) ? '仅本页 · ' : ''}
-                      {current.settings.output_format.toUpperCase()} ·{' '}
-                      {current.settings.size.replace('x', ' × ')}
-                      {current.batchCost !== undefined ? ' · 本批约 ' + dollars(current.batchCost) : ''}
-                    </span>
+                    {metadata}
                     {actions(current)}
                   </div>
                 )}
@@ -657,7 +679,13 @@ function App() {
               if (e.key === 'ArrowRight') step(1)
             }}
           >
-            <Picture src={current?.blob || art.url} alt={current ? '作品原图' : art.title} />
+            <Picture
+              key={current?.id || art.url}
+              src={current?.blob || art.url}
+              alt={current ? '作品原图' : art.title}
+              onLoad={readDimensions}
+            />
+            {metadata}
             <p>{current?.prompt || art.prompt}</p>
             <div className="row between wrap">
               <div className="row">

@@ -1,3 +1,5 @@
+import { sizeError } from './resolution.ts'
+
 const models = ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'] as const
 const formats = ['png', 'jpeg', 'webp', 'svg', 'gif'] as const
 const qualities = ['auto', 'low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -35,22 +37,6 @@ const integer = (value: number, min: number, max: number) =>
   Number.isInteger(value) && value >= min && value <= max
 const previews = (s: Settings) =>
   s.n === 1 && s.output_format !== 'svg' && s.output_format !== 'gif' ? s.partial_images : 0
-
-function sizeError(size: string, gif: boolean) {
-  if (size === 'auto') return ''
-  if (typeof size !== 'string' || !/^[1-9]\d{0,3}x[1-9]\d{0,3}$/.test(size)) {
-    return '请输入有效的宽度和高度，如 1536 × 1024。'
-  }
-  const [w, h] = size.split('x').map(Number)
-  if (w % 16 || h % 16) return '宽度和高度都需要是 16 的倍数。'
-  if (w > 3840 || h > 3840) return '宽度和高度均不能超过 3840 像素。'
-  // GIFs have a separate frame budget. In particular, 512×512 is valid.
-  if (!gif) {
-    if (w > h * 3 || h > w * 3) return '宽高比须介于 1:3 与 3:1 之间。'
-    if (w * h < 655360 || w * h > 8294400) return '总像素数须介于 655,360 与 8,294,400 之间。'
-  }
-  return ''
-}
 
 export function validate(s: Settings, prompt: string, images: File[], markup?: File): string {
   if (!prompt.trim()) return '请先写下想生成的画面。'

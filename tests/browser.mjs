@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core'
 import { createServer } from 'vite'
+import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 
@@ -54,7 +55,8 @@ async function exercise(width, height) {
   const calls = [],
     errors = [],
     overflow = []
-  let png,
+  let fullSizePng,
+    png,
     mode = ''
   const formats = {
     gif: 'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
@@ -121,7 +123,7 @@ async function exercise(width, height) {
       headers,
       json: {
         data: Array.from({ length: payload?.n ?? 1 }, () => ({
-          b64_json: formats[payload?.output_format] ?? png,
+          b64_json: formats[payload?.output_format] ?? (payload?.size === '3840x2160' ? fullSizePng : png),
         })),
         usage,
       },
@@ -196,7 +198,43 @@ async function exercise(width, height) {
             .split(',')[1],
         format,
       )
+    fullSizePng = await page.evaluate(() => {
+      const c = document.createElement('canvas')
+      c.width = 3840
+      c.height = 2160
+      return c.toDataURL().split(',')[1]
+    })
     await fit('home')
+    const resolution = page.getByRole('combobox', { name: '分辨率', exact: true })
+    assert.equal(await resolution.inputValue(), '1024x1024')
+    await click('最高')
+    assert.equal(await resolution.inputValue(), '2880x2880')
+    await click('3:2')
+    assert.equal(await resolution.inputValue(), '3504x2336')
+    await click('更多')
+    await click('3:4')
+    assert.equal(await resolution.inputValue(), '2448x3264')
+    await click('16:9')
+    assert.equal(await resolution.inputValue(), '3840x2160')
+    await select('分辨率', '2048x1152')
+    await click('9:16')
+    assert.equal(await resolution.inputValue(), '1152x2048')
+    await select('分辨率', 'auto')
+    await click('4K 竖版')
+    assert.equal(await resolution.inputValue(), '2160x3840')
+    await select('分辨率', 'custom')
+    await click('交换宽高')
+    assert.equal(await page.getByLabel('自定义宽度').inputValue(), '3840')
+    await page.getByLabel('自定义高度').fill('2176')
+    assert(await btn(/生成图像/).isDisabled())
+    await page.getByText(/总像素数须/).waitFor()
+    await fit('custom resolution')
+    await click('重置')
+    assert.equal(await resolution.inputValue(), '1024x1024')
+    await click('分辨率说明')
+    await fit('resolution help')
+    await click('关闭', page.locator('dialog[open]'))
+    log('ratio, standard, HD, max, 4K portrait, auto, custom and reset OK')
     await click('下一张')
     await click('使用提示词')
     assert((await prompt.inputValue()).length > 10)
@@ -204,6 +242,10 @@ async function exercise(width, height) {
     await select('模型', models[1])
     await select('画质', 'medium')
     await click('16:9')
+    assert.equal(await resolution.inputValue(), '1536x864')
+    await click('4K 横版')
+    assert.equal(await resolution.inputValue(), '3840x2160')
+    await page.locator('.price').getByText('预计输出费 $0.0857').waitFor()
     await click(/生成图像/)
     await page.getByPlaceholder('sk-…').fill(secret)
     await click('检测连接')
@@ -224,6 +266,7 @@ async function exercise(width, height) {
     assert.equal(await page.getByRole('combobox', { name: '模型' }).inputValue(), models[1])
     assert.equal(await page.getByRole('combobox', { name: '画质' }).inputValue(), 'medium')
     assert.equal(await btn('16:9').getAttribute('aria-pressed'), 'true')
+    assert.equal(await resolution.inputValue(), '3840x2160')
     await click('管理 API Key')
     await click('立即锁定')
     await unlock()
@@ -243,7 +286,11 @@ async function exercise(width, height) {
     assert.equal(calls.at(-1).path, '/v1/images/generations')
     assert.equal(calls.at(-1).payload.n, 2)
     assert.equal(calls.at(-1).payload.model, models[1])
-    assert.equal(calls.at(-1).payload.size, '1536x864')
+    assert.equal(calls.at(-1).payload.size, '3840x2160')
+    await page
+      .locator('.resultbar')
+      .getByText(/3840 × 2160 px/)
+      .waitFor()
     assert.equal(calls.at(-1).payload.quality, 'medium')
     assert.equal(await page.locator('.generated button').count(), 2)
     await fit('results')
@@ -252,7 +299,12 @@ async function exercise(width, height) {
     const download = page.waitForEvent('download')
     await click('下载')
     assert.match((await download).suggestedFilename(), /^gpt-image-webui-[0-9a-f]{8}\.png$/)
+    const downloaded = await readFile(await (await download).path())
+    assert.equal(downloaded.readUInt32BE(16), 3840)
+    assert.equal(downloaded.readUInt32BE(20), 2160)
     await click('继续编辑')
+    assert.equal(await resolution.inputValue(), '3840x2160')
+    await click('4K 竖版')
     await prompt.fill('mock edit')
     await page
       .locator('input[type=file]')
@@ -271,6 +323,11 @@ async function exercise(width, height) {
     const multipart = calls.at(-1).payload
     assert.equal(multipart.match(/name="image\[\]"/g).length, 2)
     assert(multipart.includes('name="markup"'))
+    assert.match(multipart, /name="size"\r\n\r\n2160x3840/)
+    await page
+      .locator('.resultbar')
+      .getByText(/实际 640 × 420 · 请求 2160 × 3840/)
+      .waitFor()
     await click('移除参考图 1')
     await btn('标注首图').waitFor()
     await click('移除参考图 1')
@@ -290,6 +347,7 @@ async function exercise(width, height) {
     await click('查看作品')
     const detail = page.locator('dialog.wide')
     await detail.waitFor()
+    await detail.getByText(/3840 × 2160 px/).waitFor()
     await fit('details')
     await click('删除作品', detail)
     await click('确认删除')
@@ -320,17 +378,23 @@ async function exercise(width, height) {
     }
     await select('格式', 'gif')
     await fit('GIF')
+    assert.equal(await btn('4K 横版').count(), 0)
+    assert.equal(await page.getByLabel('帧分辨率', { exact: true }).inputValue(), 'auto')
     await submitFormat('gif', 2)
     assert.equal(calls.at(-1).payload.frame_count, 9)
     assert.equal(calls.at(-1).payload.frame_duration_ms, 200)
+    await toast('每帧 1 × 1 px')
     await select('格式', 'svg')
+    assert.equal(await page.getByLabel('参考分辨率', { exact: true }).inputValue(), '2160x3840')
     assert(await page.getByRole('combobox', { name: '生成数量' }).isDisabled())
     await submitFormat('svg', 3)
     const xml = await page.locator('.output img').evaluate(async (e) => await (await fetch(e.src)).text())
     assert(xml.includes('<rect') && !xml.includes('href='))
     await select('格式', 'webp')
+    await select('分辨率', 'auto')
     await select('背景', 'transparent')
     await submitFormat('webp', 4)
+    await toast('300 × 150 px')
     assert.equal(calls.at(-1).payload.output_compression, 95)
     assert.equal(calls.at(-1).payload.background, 'transparent')
     await select('格式', 'jpeg')

@@ -594,25 +594,100 @@ select:hover,
 .ratios button[aria-pressed='true'] span {
   color: inherit;
 }
+.quick4k {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.quick4k button {
+  font-size: 12px;
+  color: var(--purple);
+  font-weight: 500;
+  line-height: 21px;
+}
+.quick4k button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.quick4k button[aria-pressed='true'] {
+  font-weight: 700;
+}
+.quick4k button + button::before {
+  content: '';
+  margin-right: 3px;
+  height: 12px;
+  border-left: 1px solid var(--edge);
+}
 .extraSize {
-  padding: 5px 0 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
 }
 .extraSize button {
-  padding: 4px 8px;
+  height: 33px;
   border: 1px solid var(--edge);
   font-size: 12px;
 }
-.extraSize .row {
-  gap: 6px;
+.resRow {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  margin-top: 5px;
 }
-.extraSize .dims {
-  margin-top: 12px;
+.resRow > .row {
+  gap: 5px;
+}
+.resRow .selectBox {
+  min-width: 0;
+  flex: 1;
+}
+.resRow select {
+  height: 40px;
+  padding-inline: 11px 29px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.resRow .selectBox svg {
+  right: 9px;
+}
+.resHelp {
+  color: var(--muted);
+  padding: 3px 0;
+}
+.resHelp svg {
+  width: 14px;
+  height: 14px;
+}
+.resHelp:hover {
+  color: var(--purple);
+}
+.maxSize {
+  font-size: 13px;
+  color: var(--purple);
+  background: var(--tint);
+  font-weight: 550;
+  border: 1px solid transparent;
+  height: 40px;
+  padding: 0 14px;
+}
+.maxSize[aria-pressed='true'],
+.maxSize:hover:not(:disabled) {
+  border-color: var(--purple);
+}
+.dims {
   color: var(--muted);
   gap: 11px;
   font-weight: 400;
 }
 .dims input[type='number'] {
-  height: 35px;
+  height: 37px;
+}
+.dims button {
+  padding: 5px;
+}
+.dims button:hover {
+  color: var(--purple);
+  background: var(--tint);
 }
 .pair {
   display: grid;
@@ -1651,5 +1726,53 @@ kbd {
 @media (min-width: 961px) and (max-height: 785px) {
   :root {
     --gap: 14px;
+  }
+}
+
+@media (min-width: 961px) {
+  .composer {
+    --gap: clamp(12px, calc(7.5vh - 52px), 23px);
+  }
+  .composer textarea {
+    height: clamp(54px, calc(20vh - 124px), 120px);
+    min-height: 54px;
+  }
+}
+@media (min-width: 961px) and (max-height: 810px) {
+  .composer .promptBox {
+    padding: 10px 12px;
+    gap: 7px;
+  }
+  .composer .expand {
+    height: 47px;
+  }
+  .composer .group,
+  .composer .inputLabel {
+    gap: 6px;
+  }
+  .resRow {
+    margin-top: 3px;
+  }
+  .resRow select,
+  .maxSize {
+    height: 36px;
+  }
+  .ratios button {
+    height: 55px;
+  }
+}
+@media (max-width: 400px), (min-width: 961px) and (max-width: 1150px) {
+  .resRow {
+    gap: 7px;
+  }
+  .resRow .maxSize {
+    padding: 0 10px;
+  }
+  .resRow select {
+    font-size: 13px;
+    padding-inline: 9px 23px;
+  }
+  .resRow .selectBox svg {
+    right: 6px;
   }
 }

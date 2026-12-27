@@ -290,3 +290,19 @@ test('SVG model selection is opt-in and follows JSON and multipart shapes', asyn
   assert.equal((seen[1].init.body as FormData).get('svg[model]'), 'test-author-id')
   assert.equal('svg' in JSON.parse(String(seen[2].init.body)), false)
 })
+
+test('Flare and Sunburst send maximum dimensions to generations and edits without changing quality', async (t) => {
+  const seen = intercept(t, () => imageResult())
+  for (const model of ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'] as const) {
+    for (const size of ['3840x2160', '2160x3840', '2880x2880', '3504x2336']) {
+      const options = { ...input, settings: { ...settings, model, size, quality: 'low' as const } }
+      await generate(options)
+      const json = JSON.parse(String(seen.at(-1)?.init.body))
+      assert.deepEqual([json.size, json.model, json.quality], [size, model, 'low'])
+      await generate({ ...options, images: [linked] })
+      const form = seen.at(-1)?.init.body as FormData
+      assert.deepEqual([form.get('size'), form.get('model'), form.get('quality')], [size, model, 'low'])
+    }
+  }
+  assert.equal(seen.length, 16)
+})

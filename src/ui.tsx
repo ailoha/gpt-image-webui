@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, type ReactNode } from 'react'
+import { useRef, useState, useEffect, type ReactNode, type ReactEventHandler } from 'react'
 import { ChevronDown, X } from 'lucide-react'
 
 export function Modal({
@@ -43,29 +43,44 @@ export function Modal({
     </dialog>
   )
 }
+
+// A displayed artwork can appear in the thumbnail strip, canvas and detail dialog at once.
+// Sharing its URL lets the browser reuse image data until the last view unmounts.
+const pictureUrls = new WeakMap<Blob, { url: string; users: number }>()
+
 export function Picture({
   src,
   alt = '',
   className = '',
   lazy = false,
+  onLoad,
 }: {
   src: Blob | string
   alt?: string
   className?: string
   lazy?: boolean
+  onLoad?: ReactEventHandler<HTMLImageElement>
 }) {
-  const [url, setUrl] = useState('')
+  const [source, setSource] = useState<{ blob: Blob; url: string }>()
   useEffect(() => {
     if (typeof src === 'string') return
-    const u = URL.createObjectURL(src)
-    setUrl(u)
-    return () => URL.revokeObjectURL(u)
+    const entry = pictureUrls.get(src) ?? { url: URL.createObjectURL(src), users: 0 }
+    pictureUrls.set(src, entry)
+    entry.users++
+    setSource({ blob: src, url: entry.url })
+    return () => {
+      if (--entry.users === 0) {
+        URL.revokeObjectURL(entry.url)
+        pictureUrls.delete(src)
+      }
+    }
   }, [src])
   return (
     <img
       className={className}
       loading={lazy ? 'lazy' : 'eager'}
-      src={typeof src === 'string' ? src : url || undefined}
+      src={typeof src === 'string' ? src : source?.blob === src ? source.url : undefined}
+      onLoad={onLoad}
       alt={alt}
     />
   )

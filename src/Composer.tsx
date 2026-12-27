@@ -8,14 +8,11 @@ import {
   X,
   PenLine,
   Sparkles,
-  Ellipsis,
   LoaderCircle,
   Settings2,
   Zap,
   Layers,
   Aperture,
-  Scan,
-  ArrowLeftRight,
   Info,
 } from 'lucide-react'
 import { type Settings, estimate, validate } from './api'
@@ -23,14 +20,8 @@ import { defaults, dollars, isRaster } from './studio'
 import { Modal, Select, Picture } from './ui'
 import { grants } from './Keys'
 import Markup from './Markup'
+import Resolution from './ResolutionPicker'
 
-const sizes = [
-  ['1024x1024', '1:1', 17, 17],
-  ['1536x1024', '3:2', 22, 15],
-  ['1024x1536', '2:3', 15, 22],
-  ['1536x864', '16:9', 24, 14],
-  ['864x1536', '9:16', 14, 24],
-] as const
 const qualities: [Settings['quality'], string][] = [
   ['auto', '自动'],
   ['low', '低'],
@@ -55,7 +46,8 @@ type Props = {
 }
 export function Composer({ draft, change, inspiration, notify, busy, run, stop, active }: Props) {
   const { settings: s, prompt, images, markup } = draft
-  const [more, setMore] = useState(!sizes.some(([size]) => size === s.size))
+  const [sizeReset, setSizeReset] = useState(0)
+  const stillSize = useRef(defaults.size)
   const [help, setHelp] = useState(false)
   const [advanced, setAdvanced] = useState(false)
   const [drawing, setDrawing] = useState(false)
@@ -68,7 +60,6 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
   const gif = format === 'gif',
     svg = format === 'svg'
   const error = validate(s, 'x', [])
-  const [w, h] = s.size === 'auto' ? ['', ''] : s.size.split('x')
   function add(files: File[]) {
     if (!files.length || busy) return
     if (files.some((f) => !isRaster(f) || !f.size || f.size >= 50_000_000))
@@ -88,20 +79,15 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
     window.addEventListener('paste', paste)
     return () => window.removeEventListener('paste', paste)
   })
-  useEffect(() => {
-    if (!sizes.some(([value]) => value === s.size)) setMore(true)
-  }, [s.size])
-  const isCustom = !sizes.some(([size]) => s.size === size)
-  const swapSize = (size: string) => {
-    set({ size })
-    setMore(!sizes.some(([v]) => v === size))
-  }
   function setFormat(output_format: Settings['output_format']) {
     const adjusted: Partial<Settings> = { output_format }
     if (output_format === 'svg') adjusted.n = 1
     if (['jpeg', 'gif'].includes(output_format) && s.background === 'transparent')
       adjusted.background = 'auto'
-    if (output_format === 'gif' || gif) adjusted.size = output_format === 'gif' ? 'auto' : defaults.size
+    if (output_format === 'gif') {
+      stillSize.current = s.size
+      adjusted.size = 'auto'
+    } else if (gif) adjusted.size = stillSize.current
     set(adjusted)
   }
   return (
@@ -116,7 +102,8 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
           disabled={busy}
           onClick={() => {
             change({ settings: { ...defaults } })
-            setMore(false)
+            setSizeReset((n) => n + 1)
+            stillSize.current = defaults.size
             setAdvanced(false)
             notify('参数已重置，提示词和参考图已保留')
           }}
@@ -234,81 +221,17 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
             change={(model) => set({ model })}
           />
         </div>
-        <div className="group">
-          <div className="row between">
-            <span>画面比例</span>
-            <small>
-              {s.size === 'auto' ? '自动尺寸' : s.size.replace('x', ' × ') + (gif ? ' / 帧' : '')}
-            </small>
+        <Resolution
+          key={sizeReset + (gif ? '-gif' : '-image')}
+          size={s.size}
+          format={format}
+          onSize={(size) => set({ size })}
+        />
+        {error && (
+          <div role="alert" className="bad">
+            {error}
           </div>
-          <div className="ratios">
-            {sizes.map(([size, label, width, height]) => (
-              <button
-                key={label}
-                title={size.replace('x', ' × ')}
-                aria-pressed={s.size === size}
-                onClick={() => swapSize(size)}
-              >
-                <span>
-                  <i style={{ width, height }} />
-                </span>
-                {label}
-              </button>
-            ))}
-            <button aria-expanded={more} aria-pressed={isCustom} onClick={() => setMore(!more)}>
-              <span>
-                <Ellipsis />
-              </span>
-              {s.size === 'auto' ? '自动' : isCustom ? '自定' : '更多'}
-            </button>
-          </div>
-          {more && (
-            <div className="extraSize">
-              <div className="row wrap">
-                {[
-                  ['auto', '自动'],
-                  ['1152x864', '4:3'],
-                  ['864x1152', '3:4'],
-                  ['1280x1024', '5:4'],
-                  ['1024x1280', '4:5'],
-                  ...(gif ? [['512x512', '512²']] : [['3840x2160', '4K']]),
-                ].map(([v, t]) => (
-                  <button key={v} aria-pressed={v === s.size} onClick={() => set({ size: v })}>
-                    {t}
-                  </button>
-                ))}
-              </div>
-              <div className="row dims">
-                <Scan />
-                <input
-                  type="number"
-                  aria-label="自定义宽度"
-                  min={16}
-                  max={3840}
-                  step={16}
-                  value={w}
-                  placeholder="宽"
-                  onChange={(e) => set({ size: e.target.value + 'x' + h })}
-                />
-                <button title="交换宽高" aria-label="交换宽高" onClick={() => set({ size: h + 'x' + w })}>
-                  <ArrowLeftRight />
-                </button>
-                <input
-                  type="number"
-                  aria-label="自定义高度"
-                  min={16}
-                  max={3840}
-                  step={16}
-                  value={h}
-                  placeholder="高"
-                  onChange={(e) => set({ size: w + 'x' + e.target.value })}
-                />
-                px
-              </div>
-            </div>
-          )}
-          {error && <div className="bad">{error}</div>}
-        </div>
+        )}
         <div className="pair">
           <Select
             label="画质"
