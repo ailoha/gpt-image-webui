@@ -1,0 +1,173 @@
+.composer .refs .refThumb {
+  position: relative;
+  inset: auto;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  padding: 0;
+  background: var(--tint);
+  color: var(--purple);
+  overflow: hidden;
+  cursor: grab;
+}
+.refThumb b {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  min-width: 15px;
+  font-size: 10px;
+  font-weight: 550;
+  background: #181824c9;
+  color: white;
+  border-radius: 0 5px 0 0;
+}
+.referenceManager {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.refList {
+  display: grid;
+  gap: 10px;
+}
+.refItem {
+  padding: 10px;
+  background: var(--hover);
+  border-radius: 12px;
+  cursor: grab;
+}
+.refView {
+  flex: 1;
+  justify-content: flex-start;
+  text-align: left;
+}
+.refView img,
+.remoteBadge {
+  width: 54px;
+  height: 54px;
+  flex: none;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.remoteBadge {
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--purple);
+}
+.refName {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.refName b,
+.refName small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.refName small,
+.resExtras {
+  font-weight: 400;
+  color: var(--muted);
+}
+.referenceManager .refMoves {
+  gap: 2px;
+}
+.referenceManager .refItem input {
+  min-width: 125px;
+  height: 36px;
+  font-size: 13px;
+}
+.referenceLarge {
+  max-width: 100%;
+  max-height: 75vh;
+  object-fit: contain;
+  margin: auto;
+}
+.promptLinks {
+  justify-content: flex-end;
+}
+.promptLinks,
+.refEdit,
+.resExtras,
+.resExtras .row {
+  gap: 8px;
+}
+.resExtras,
+.resExtras .link,
+.resExtras button,
+.refStrict,
+.expertConfig,
+.proOption {
+  font-size: 12px;
+}
+.resExtras input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+}
+.referenceManager details summary,
+.expertConfig summary {
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--body);
+  font-weight: 550;
+}
+.referenceManager details p,
+.expertConfig input {
+  margin: 10px 0;
+  font-size: 13px;
+}
+.fields small.muted,
+.refStrict small {
+  font-weight: 400;
+  line-height: 1.55;
+  font-size: 12px;
+}
+.fields .addRef[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--purple);
+  border-color: var(--purple);
+}
+.presetScene .selectBox select {
+  height: 34px;
+  font-size: 13px;
+}
+.composer .promptFoot {
+  gap: 6px;
+}
+.composer .refStrict label {
+  font-weight: 550;
+}
+.qualityCosts summary {
+  color: var(--purple);
+  cursor: pointer;
+  font-weight: 550;
+}
+.qualityCosts p {
+  margin-block: 10px;
+  font-size: 13px;
+}
+.qualityCosts table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.qualityCosts td,
+.qualityCosts th {
+  padding: 6px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+.qualityCosts th:first-child {
+  text-align: left;
+  font-weight: 550;
+}
+.qualityCosts tr[aria-current='true'] {
+  background: var(--tint);
+  color: var(--purple);
+  font-weight: 550;
+}

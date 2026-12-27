@@ -65,6 +65,7 @@ async function exercise(width, height) {
     ).toString('base64'),
   }
   context.setDefaultTimeout(10000)
+  page.on('dialog', (dialog) => dialog.accept())
   page.on('pageerror', (e) => errors.push(e.message))
   await context.route('**/*', async (route) => {
     const req = route.request(),
@@ -77,7 +78,8 @@ async function exercise(width, height) {
     const headers = {
       'access-control-allow-origin': origin,
       'access-control-allow-methods': 'POST, GET, OPTIONS',
-      'access-control-allow-headers': 'content-type,authorization',
+      'access-control-allow-headers':
+        'content-type,authorization,x-client-request-id,openai-organization,openai-project',
     }
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     if (
@@ -366,7 +368,7 @@ async function exercise(width, height) {
     await click('配置 API Key')
     await page.getByPlaceholder('sk-…').fill(secret)
     await click('仅本次使用')
-    await click(/高级设置/)
+    await click(/更多设置/)
     await prompt.fill('mock advanced')
     const submitFormat = async (format, count) => {
       await click(/生成图像/)

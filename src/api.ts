@@ -18,29 +18,133 @@ export type Settings = {
   frame_count: number
   frame_duration_ms: number
   svg_model?: string
+  svg_effort?: string
+  moderation?: 'auto' | 'low'
+  safety_identifier?: string
+  stream?: boolean
+  store?: boolean
 }
 
-type RequestOptions = {
+export type Reference = File | string
+
+export type ApiContext = {
+  organization?: string
+  project?: string
+  clientId?: string
+}
+export type RequestOptions = ApiContext & {
   settings: Settings
   prompt: string
   images: File[]
+  references?: Reference[]
   markup?: File
+  mask?: File
+  previous_request_id?: string
+  encrypted_edit_state?: string
   key: string
   signal: AbortSignal
-  onPreview: (blob: Blob) => void
+  onPreview: (blob: Blob, index: number) => void
 }
 
-type Result = { files: Blob[]; cost?: number }
+export type Usage = {
+  cached_tokens?: number
+  cached_tokens_details?: { cached_image_tokens?: number; cached_text_tokens?: number }
+  input_tokens?: number
+  output_tokens?: number
+  total_tokens?: number
+  input_tokens_details?: { text_tokens?: number; image_tokens?: number; cached_tokens?: number }
+  output_tokens_details?: { text_tokens?: number; image_tokens?: number; reasoning_tokens?: number }
+}
+export type SvgUsage = Usage & { model?: string; reasoning_tokens?: number }
+
+export type ApiMeta = {
+  requestId?: string
+  clientId?: string
+  model?: string
+  quality?: string
+  size?: string
+  background?: string
+  output_format?: string
+  created?: number
+  usage?: Usage
+  svg_usage?: SvgUsage
+  imageCost?: number
+  previews?: number
+  stored?: boolean
+  responseId?: string
+  text?: string
+  mainModel?: string
+  mainUsage?: Usage
+  action?: 'edit' | 'generate' | 'auto'
+  revisedPrompt?: string
+}
+
+export type Result = {
+  files: Blob[]
+  states: (string | undefined)[]
+  failed: number
+  cost?: number
+  meta: ApiMeta
+}
 type Format = Settings['output_format']
+const svgEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 const integer = (value: number, min: number, max: number) =>
   Number.isInteger(value) && value >= min && value <= max
-const previews = (s: Settings) =>
-  s.n === 1 && s.output_format !== 'svg' && s.output_format !== 'gif' ? s.partial_images : 0
+const canStream = (s: Settings) => s.n === 1 && s.output_format !== 'svg' && s.output_format !== 'gif'
+const previews = (s: Settings) => (canStream(s) && s.stream !== false ? s.partial_images : 0)
+export const streaming = (s: Settings) => canStream(s) && (s.stream ?? s.partial_images > 0)
 
-export function validate(s: Settings, prompt: string, images: File[], markup?: File): string {
+export const identifier = (s: unknown) =>
+  typeof s === 'string' && /^(?!.*sk-)[a-z0-9_.:-]{1,128}$/i.test(s) ? s : undefined
+
+export function validateReference(input: string): string {
+  if (/^file-[a-zA-Z0-9_-]{1,128}$/.test(input)) return ''
+  if (input.startsWith('data:')) {
+    const prefix = /^data:(image\/(?:jpeg|png|webp));base64,/i.exec(input)
+    if (!prefix) return '请使用 PNG、JPEG 或 WebP 的 Base64 数据网址。'
+    const content = input.slice(prefix[0].length)
+    const length =
+      Math.floor((content.length * 3) / 4) - (content.endsWith('==') ? 2 : content.endsWith('=') ? 1 : 0)
+    if (length >= 50_000_000) return '每张参考图须小于 50 MB。'
+    try {
+      if (
+        content.length % 4 !== 1 &&
+        /^[a-zA-Z0-9+/]+={0,2}$/.test(content) &&
+        matches(
+          Uint8Array.from(atob(content.slice(0, 32)), (c) => c.charCodeAt(0)),
+          prefix[1].toLowerCase(),
+        )
+      )
+        return ''
+    } catch {
+      /* Never echo user-provided data. */
+    }
+    return '请检查图片的 Base64 内容和格式。'
+  }
+  try {
+    const url = new URL(input)
+    if (/^https:\/\//i.test(input) && !url.username && !url.password && url.hostname) return ''
+  } catch {
+    /* Not a URL */
+  }
+  return '请提供 HTTPS 图片网址、图片数据网址或 file- 开头的文件 ID。'
+}
+
+export function validate(
+  s: Settings,
+  prompt: string,
+  images: Reference[],
+  markup?: File,
+  mask?: File,
+): string {
   if (!prompt.trim()) return '请先写下想生成的画面。'
   if (Array.from(prompt.trim()).length > 32000) return '提示词最多 32,000 个字符。'
+  if (s.moderation !== undefined && !['auto', 'low'].includes(s.moderation)) return '请选择有效的审核级别。'
+  if (s.safety_identifier && !identifier(s.safety_identifier))
+    return '安全标识请使用 1–128 位匿名编号，不要填写密钥或个人信息。'
+  if (s.output_format === 'svg' && s.svg_effort && (!s.svg_model || !svgEfforts.includes(s.svg_effort)))
+    return 'SVG 推理强度需配合已获授权的编写模型使用。'
   if (!models.includes(s.model)) return '请选择 GPT Image 2.6 模型。'
   if (!formats.includes(s.output_format)) return '请选择有效的输出格式。'
   if (!qualities.includes(s.quality)) return '请选择有效的画质。'
@@ -56,21 +160,33 @@ export function validate(s: Settings, prompt: string, images: File[], markup?: F
   if (s.output_format === 'svg' && s.n !== 1) return 'SVG 每次只支持生成 1 张。'
   if (s.output_format === 'gif') {
     if (!integer(s.frame_count, 2, 16)) return 'GIF 帧数须为 2 至 16。'
-    if (!integer(s.frame_duration_ms, 20, 2000) || s.frame_duration_ms % 10) {
-      return 'GIF 每帧时长须为 20 至 2000 毫秒，且为 10 的倍数。'
+    if (!integer(s.frame_duration_ms, 20, 2000)) {
+      return 'GIF 每帧时长须为 20 至 2000 毫秒的整数。'
     }
   }
   if (['jpeg', 'webp'].includes(s.output_format) && !integer(s.output_compression, 0, 100)) {
     return '压缩值须为 0 至 100 的整数。'
   }
   if (images.length > 16) return '最多可添加 16 张参考图。'
-  if (images.some((f) => !rasterInputs.includes(f.type))) return '参考图仅支持 PNG、JPEG 或 WebP。'
-  if (images.some((f) => !f.size || f.size >= 50_000_000)) return '请确认每张参考图非空且小于 50 MB。'
+  for (const ref of images) {
+    if (typeof ref === 'string') {
+      const problem = validateReference(ref)
+      if (problem) return problem
+    }
+  }
+  const files = images.filter((f) => typeof f !== 'string')
+  if (files.some((f) => !rasterInputs.includes(f.type))) return '参考图仅支持 PNG、JPEG 或 WebP。'
+  if (files.some((f) => !f.size || f.size >= 50_000_000)) return '请确认每张参考图非空且小于 50 MB。'
   if (
     markup &&
     (!images.length || markup.type !== 'image/png' || !markup.size || markup.size >= 50_000_000)
   ) {
     return '标注需要一张参考图和一张小于 50 MB 的透明 PNG 标注图层。'
+  }
+  if (mask && markup) return '遮罩和标注不能同时使用。'
+  if (mask && s.output_format === 'gif') return 'GIF 不支持遮罩。'
+  if (mask && (!images.length || mask.type !== 'image/png' || !mask.size || mask.size >= 4_000_000)) {
+    return '遮罩需要一张参考图和一张小于 4 MB 的透明 PNG。'
   }
   return sizeError(s.size, s.output_format === 'gif')
 }
@@ -96,37 +212,182 @@ export function estimate(s: Settings): number | null {
   return (tokens * 30) / 1_000_000
 }
 
-const record = (value: unknown): Record<string, unknown> =>
+export const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
 
-function result(files: Blob[], s: Settings, data: Record<string, unknown>): Result {
-  const usage = record(data.usage)
-  const inputs = record(usage.input_tokens_details)
-  const text = inputs.text_tokens
-  const images = inputs.image_tokens
-  const output = usage.output_tokens
-  const details = record(usage.output_tokens_details)
-  if (
-    previews(s) ||
-    ['gif', 'svg'].includes(s.output_format) ||
-    data.svg_usage ||
-    typeof text !== 'number' ||
-    typeof images !== 'number' ||
-    typeof output !== 'number' ||
-    ![text, images, output].every((n) => Number.isSafeInteger(n) && n >= 0) ||
-    output === 0 ||
-    usage.input_tokens !== text + images ||
-    usage.total_tokens !== text + images + output ||
-    (usage.output_tokens_details && (details.text_tokens !== 0 || details.image_tokens !== output))
-  ) {
-    return { files }
-  }
-  return { files, cost: (text * 5 + images * 8 + output * 30) / 1_000_000 }
+function natural(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
 }
 
-class RequestError extends Error {}
+// Only retain documented numbers. Never copy opaque response objects into history.
+export function readUsage(value: unknown): Usage | undefined {
+  if (!value || typeof value !== 'object') return
+  const v = record(value),
+    input = record(v.input_tokens_details),
+    output = record(v.output_tokens_details)
+  const usage: Usage = {
+    input_tokens: natural(v.input_tokens),
+    output_tokens: natural(v.output_tokens),
+    total_tokens: natural(v.total_tokens),
+  }
+  if (natural(v.cached_tokens) !== undefined) usage.cached_tokens = natural(v.cached_tokens)
+  if (v.cached_tokens_details) {
+    const c = record(v.cached_tokens_details)
+    usage.cached_tokens_details = {
+      cached_text_tokens: natural(c.cached_text_tokens),
+      cached_image_tokens: natural(c.cached_image_tokens),
+    }
+  }
+  if (v.input_tokens_details)
+    usage.input_tokens_details = {
+      image_tokens: natural(input.image_tokens),
+      text_tokens: natural(input.text_tokens),
+      cached_tokens: natural(input.cached_tokens),
+    }
+  if (v.output_tokens_details)
+    usage.output_tokens_details = {
+      image_tokens: natural(output.image_tokens),
+      text_tokens: natural(output.text_tokens),
+      reasoning_tokens: natural(output.reasoning_tokens),
+    }
+  return usage
+}
 
-function apiError(status: number, body: unknown, checking = false) {
+// Standard rate estimate from reported image usage. Never add preview tokens
+// again on top of reported totals, guess the author model's price, or bill
+// Responses main-model usage at the image token rate.
+function renderingCost(usage?: Usage) {
+  const text = usage?.input_tokens_details?.text_tokens
+  const images = usage?.input_tokens_details?.image_tokens
+  const output = usage?.output_tokens
+  const details = usage?.output_tokens_details
+  if (
+    text === undefined ||
+    images === undefined ||
+    !output ||
+    usage?.input_tokens !== text + images ||
+    usage.total_tokens !== text + images + output ||
+    (details && ((details.text_tokens ?? 0) !== 0 || details.image_tokens !== output))
+  )
+    return
+  const ct = usage.cached_tokens_details?.cached_text_tokens,
+    ci = usage.cached_tokens_details?.cached_image_tokens
+  if (
+    ct !== undefined &&
+    ci !== undefined &&
+    ct <= text &&
+    ci <= images &&
+    (usage.cached_tokens === undefined || ct + ci === usage.cached_tokens)
+  ) {
+    return ((text - ct) * 5 + ct * 1.25 + (images - ci) * 8 + ci * 2 + output * 30) / 1_000_000
+  }
+  return (text * 5 + images * 8 + output * 30) / 1_000_000
+}
+
+export function readMeta(data: Record<string, unknown>): ApiMeta {
+  const usage = readUsage(data.usage)
+  const svg = record(data.svg_usage)
+  return {
+    created: natural(data.created ?? data.created_at),
+    model: identifier(data.model),
+    background: identifier(data.background),
+    quality: identifier(data.quality),
+    size: identifier(data.size),
+    output_format: identifier(data.output_format),
+    usage,
+    imageCost: renderingCost(usage),
+    svg_usage: data.svg_usage
+      ? {
+          ...readUsage(svg),
+          model: identifier(svg.model),
+          reasoning_tokens: natural(svg.reasoning_tokens),
+        }
+      : undefined,
+  }
+}
+
+export async function readImages(items: unknown[], s: Settings, meta: ApiMeta): Promise<Result> {
+  const files: Blob[] = []
+  const states: (string | undefined)[] = []
+  let firstError: unknown
+  for (const raw of items) {
+    const image = record(raw)
+    try {
+      const blob = decodeImage(image, s.output_format)
+      // A truncated PNG may still have a valid signature. Verify batch members
+      // serially, releasing each bitmap immediately, before saving the siblings.
+      if (items.length > 1 && s.output_format !== 'svg' && typeof createImageBitmap === 'function') {
+        try {
+          const bitmap = await createImageBitmap(blob)
+          bitmap.close()
+        } catch {
+          throw new RequestError('返回的图片数据不完整，请核对用量后再重试。')
+        }
+      }
+      const state = image.encrypted_edit_state
+      files.push(blob)
+      states.push(
+        typeof state === 'string' && state.length > 0 && state.length <= 33_555_456 ? state : undefined,
+      )
+    } catch (e) {
+      firstError ??= e
+    }
+  }
+  if (!files.length) throw firstError ?? new RequestError('OpenAI 未返回图片。')
+  return {
+    files,
+    states,
+    meta,
+    failed: Math.max(items.length, s.n) - files.length,
+    cost: meta.svg_usage || s.output_format === 'svg' || meta.mainModel ? undefined : meta.imageCost,
+  }
+}
+
+export class RequestError extends Error {
+  status?: number
+  code?: string
+  param?: string
+  stage?: string
+  requestId?: string
+  clientId?: string
+}
+
+const codes = new Set([
+  'invalid_api_key',
+  'insufficient_quota',
+  'billing_hard_limit_reached',
+  'credit_balance_exhausted',
+  'moderation_blocked',
+  'content_policy_violation',
+  'model_not_found',
+  'rate_limit_exceeded',
+  'invalid_value',
+  'invalid_request_error',
+  'invalid_image',
+  'invalid_image_format',
+  'invalid_image_url',
+  'invalid_image_size',
+  'invalid_prompt',
+  'invalid_parameter',
+  'unsupported_parameter',
+  'unsupported_value',
+  'invalid_model',
+  'missing_required_parameter',
+  'unknown_parameter',
+  'server_error',
+  'permission_denied',
+  'request_too_large',
+  'invalid_file',
+  'invalid_file_id',
+  'image_too_large',
+  'image_too_small',
+  'invalid_type',
+  'context_length_exceeded',
+])
+const paramPattern =
+  /^(?:model|input|image|images|prompt|size|quality|n|complexity|moderation|mask|markup|stream|partial_images|store|encrypted_edit_state|previous_request_id|frame_count|frame_duration_ms|output_format|background|svg|output_compression|safety_identifier|tools)(?:\[\d{1,2}\])?(?:\.(?:image_url|file_id|reasoning|effort|model)){0,2}$/
+
+export function apiError(status: number, body: unknown, checking = false) {
   const payload = record(body)
   const err = payload.error ? record(payload.error) : payload
   let message = '请求失败，请检查设置后再试。'
@@ -147,45 +408,70 @@ function apiError(status: number, body: unknown, checking = false) {
   else if (status === 400 || status === 422)
     message = '请求参数未被接受，请检查图片、尺寸和输出格式，GIF 和 SVG 需要项目权限。'
   else if (status >= 500) message = 'OpenAI 服务暂时不可用，请稍后再试。'
-  return new RequestError(message)
+  const error = new RequestError(message)
+  error.status = status
+  if (typeof err.code === 'string' && codes.has(err.code)) error.code = err.code
+  if (typeof err.param === 'string' && paramPattern.test(err.param)) error.param = err.param
+  const stage = record(err.moderation_details).moderation_stage
+  if (stage === 'input' || stage === 'output' || stage === 'unknown') error.stage = stage
+  return error
 }
 
 // Only surface messages we authored. Upstream errors can quote the caller’s key or prompt.
-async function safe<T>(signal: AbortSignal, action: () => Promise<T>): Promise<T> {
+export type Auth = ApiContext & { key: string; signal: AbortSignal }
+type Endpoint = 'models' | 'images/generations' | 'images/edits' | 'responses'
+
+export async function callApi<T extends { meta: ApiMeta }>(
+  options: Auth,
+  action: (send: (path: Endpoint, body?: string | FormData) => Promise<Response>) => Promise<T>,
+): Promise<T> {
+  const { key, signal, organization, project } = options
+  const clientId = identifier(options.clientId) ?? crypto.randomUUID()
+  let requestId: string | undefined
+  async function send(path: Endpoint, body?: string | FormData) {
+    signal.throwIfAborted()
+    const token = key.trim()
+    if (!/^[\x21-\x7E]+$/.test(token)) throw new RequestError('请输入有效的 API Key。')
+    const headers = new Headers({ Authorization: 'Bearer ' + token, 'X-Client-Request-Id': clientId })
+    if (typeof body === 'string') headers.set('Content-Type', 'application/json')
+    if (organization?.trim()) {
+      if (!identifier(organization.trim())) throw new RequestError('请检查 OpenAI 组织 ID。')
+      headers.set('OpenAI-Organization', organization.trim())
+    }
+    if (project?.trim()) {
+      if (!identifier(project.trim())) throw new RequestError('请检查 OpenAI 项目 ID。')
+      headers.set('OpenAI-Project', project.trim())
+    }
+    const res = await fetch('https://api.openai.com/v1/' + path, {
+      method: body ? 'POST' : 'GET',
+      headers,
+      signal,
+      body,
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store',
+    })
+    requestId = identifier(res.headers.get('x-request-id'))
+    if (!res.ok) throw apiError(res.status, await res.json().catch(() => null), path === 'models')
+    return res
+  }
   try {
     signal.throwIfAborted()
-    return await action()
+    const result = await action(send)
+    result.meta.requestId = requestId
+    result.meta.clientId = clientId
+    return result
   } catch (error) {
     if (signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
       throw new DOMException('已取消请求。', 'AbortError')
     }
-    if (error instanceof RequestError) throw error
-    throw new RequestError('无法连接 OpenAI 或连接中断，请检查网络。')
+    const failure =
+      error instanceof RequestError ? error : new RequestError('无法连接 OpenAI 或连接中断，请检查网络。')
+    failure.requestId = requestId
+    failure.clientId = clientId
+    throw failure
   }
-}
-
-async function request(
-  path: 'models' | 'images/generations' | 'images/edits',
-  key: string,
-  signal: AbortSignal,
-  body?: string | FormData,
-) {
-  const token = key.trim()
-  if (!/^[\x21-\x7E]+$/.test(token)) throw new RequestError('请输入有效的 API Key。')
-  const headers = new Headers({ Authorization: 'Bearer ' + token })
-  if (typeof body === 'string') headers.set('Content-Type', 'application/json')
-  const res = await fetch('https://api.openai.com/v1/' + path, {
-    method: body ? 'POST' : 'GET',
-    headers,
-    signal,
-    body,
-    credentials: 'omit',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer',
-    cache: 'no-store',
-  })
-  if (!res.ok) throw apiError(res.status, await res.json().catch(() => null), path === 'models')
-  return res
 }
 
 async function responseData(res: Response) {
@@ -195,12 +481,17 @@ async function responseData(res: Response) {
   return { payload, items: payload.data as unknown[] }
 }
 
-export function checkKey(key: string, signal: AbortSignal): Promise<string[]> {
-  return safe(signal, async () => {
-    const { items } = await responseData(await request('models', key, signal))
+export async function checkKey(
+  key: string,
+  signal: AbortSignal,
+  context: ApiContext = {},
+): Promise<string[]> {
+  const response = await callApi({ ...context, key, signal }, async (send) => {
+    const { items } = await responseData(await send('models'))
     const ids = new Set(items.map((item) => record(item).id))
-    return models.filter((id) => ids.has(id))
+    return { meta: {}, ids: models.filter((id) => ids.has(id)) }
   })
+  return response.ids
 }
 
 function matches(bytes: Uint8Array, mime: string) {
@@ -221,33 +512,77 @@ function matches(bytes: Uint8Array, mime: string) {
   return root.localName === 'svg' && root.namespaceURI === 'http://www.w3.org/2000/svg'
 }
 
-async function checkInputs(images: File[], markup?: File) {
-  for (const file of markup ? [...images, markup] : images) {
+export async function checkInputs(images: Reference[], markup?: File, mask?: File) {
+  const layer = mask ?? markup
+  for (const file of layer ? [...images, layer] : images) {
+    if (typeof file === 'string') continue
     if (!matches(new Uint8Array(await file.slice(0, 16).arrayBuffer()), file.type)) {
       throw new RequestError('无法识别图片内容，请检查图片格式。')
     }
   }
-  if (!markup) return
-  const size = async (file: File) => {
-    const bitmap = await createImageBitmap(file)
-    const { width, height } = bitmap
-    bitmap.close()
-    return { width, height }
-  }
+  if (!layer) return
+  const first = images[0]
   try {
-    const base = await size(images[0])
-    const layer = await size(markup)
-    if (
-      base.width !== layer.width ||
-      base.height !== layer.height ||
-      layer.width * layer.height > 16_777_216
-    ) {
-      throw new RequestError('标注必须与第一张参考图尺寸一致，且不超过 16,777,216 像素。')
+    const bitmap = await createImageBitmap(layer)
+    try {
+      const { width, height } = bitmap
+      if (markup && width * height > 16_777_216) {
+        throw new RequestError('标注不能超过 16,777,216 像素。')
+      }
+      if (typeof first !== 'string') {
+        const base = await createImageBitmap(first)
+        const same = base.width === width && base.height === height
+        base.close()
+        if (!same) throw new RequestError('遮罩或标注必须与第一张参考图尺寸一致。')
+      }
+      // Read in horizontal strips to avoid another full-size uncompressed copy.
+      if (typeof document !== 'undefined') {
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = Math.min(128, height)
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })
+        if (!ctx) throw new RequestError('无法检查透明区域。')
+        for (let y = 0; y < height; y += canvas.height) {
+          const rows = Math.min(canvas.height, height - y)
+          ctx.clearRect(0, 0, width, rows)
+          ctx.drawImage(bitmap, 0, y, width, rows, 0, 0, width, rows)
+          const { data } = ctx.getImageData(0, 0, width, rows)
+          for (let i = 3; i < data.length; i += 4) if (data[i] === 0) return
+        }
+        throw new RequestError('遮罩或标注图层需要包含完全透明的像素。')
+      }
+    } finally {
+      bitmap.close()
     }
   } catch (e) {
     if (e instanceof RequestError) throw e
-    throw new RequestError('无法读取参考图或标注，请重新添加图片。')
+    throw new RequestError('无法读取参考图、遮罩或标注，请重新添加图片。')
   }
+}
+
+export async function fileDataUrl(file: Blob): Promise<string> {
+  if (typeof FileReader === 'undefined') {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 16384)
+      binary += String.fromCharCode(...bytes.subarray(i, i + 16384))
+    return 'data:' + file.type + ';base64,' + btoa(binary)
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = reader.onabort = () => reject(new RequestError('参考图读取失败，请重新选择。'))
+    reader.readAsDataURL(file)
+  })
+}
+
+export async function imageReference(ref: Reference) {
+  if (typeof ref === 'string') {
+    const problem = validateReference(ref)
+    if (problem) throw new RequestError(problem)
+    return ref.startsWith('file-') ? { file_id: ref } : { image_url: ref }
+  }
+  return { image_url: await fileDataUrl(ref) }
 }
 
 function decodeImage(data: Record<string, unknown>, format: Format) {
@@ -301,6 +636,7 @@ async function* eventFrames(stream: NonNullable<Response['body']>) {
 async function streamResult(res: Response, options: RequestOptions, prefix: string): Promise<Result> {
   if (!res.body) throw new RequestError('未收到图片数据。')
   const { settings, onPreview } = options
+  let previewCount = 0
   for await (const frame of eventFrames(res.body)) {
     const lines = frame.split(/\r\n|[\n\r]/)
     const raw = lines
@@ -321,65 +657,132 @@ async function streamResult(res: Response, options: RequestOptions, prefix: stri
         ?.slice(6)
         .trim()
     if (item.error || type === 'error' || type === prefix + '.failed') throw apiError(200, item)
-    if (type === prefix + '.partial_image') onPreview(decodeImage(item, settings.output_format))
+    if (type === prefix + '.partial_image') {
+      // A damaged preview must not prevent delivery of the final image.
+      let blob: Blob
+      try {
+        blob = decodeImage(item, settings.output_format)
+      } catch {
+        continue
+      }
+      onPreview(blob, natural(item.partial_image_index) ?? previewCount)
+      previewCount++
+    }
     if (type === prefix + '.completed')
-      return result([decodeImage(item, settings.output_format)], settings, item)
+      return readImages([item], settings, { ...readMeta(item), previews: previewCount })
   }
   throw new RequestError('连接已结束，未收到最终图片。')
 }
 
+export function imageSettings(s: Settings) {
+  return {
+    model: s.model,
+    size: s.size,
+    quality: s.quality,
+    complexity: s.complexity,
+    background: s.background,
+    output_format: s.output_format,
+    ...(s.moderation && { moderation: s.moderation }),
+    ...(['jpeg', 'webp'].includes(s.output_format) && { output_compression: s.output_compression }),
+    ...(s.output_format === 'gif' && {
+      frame_count: s.frame_count,
+      frame_duration_ms: Math.round(s.frame_duration_ms / 10) * 10,
+    }),
+  }
+}
+
+export function svgSettings(s: Settings) {
+  if (s.output_format !== 'svg' || !s.svg_model) return {}
+  return { svg: { model: s.svg_model, ...(s.svg_effort && { reasoning: { effort: s.svg_effort } }) } }
+}
+
 export function generate(options: RequestOptions): Promise<Result> {
-  const { settings: s, images, markup, key, signal, prompt } = options
-  return safe(signal, async () => {
-    const problem = validate(s, prompt, images, markup)
+  const {
+    settings: s,
+    markup,
+    mask,
+    prompt,
+    previous_request_id: previous,
+    encrypted_edit_state: state,
+  } = options
+  const images = options.references ?? options.images
+  return callApi(options, async (send) => {
+    const problem = validate(s, prompt, images, markup, mask)
     if (problem) throw new RequestError(problem)
-    await checkInputs(images, markup)
-    signal.throwIfAborted()
-    const fields = {
-      model: s.model,
-      size: s.size,
-      quality: s.quality,
-      prompt: prompt.trim(),
-      complexity: s.complexity,
-      background: s.background,
-      output_format: s.output_format,
-      n: s.n,
-      ...(['jpeg', 'webp'].includes(s.output_format) && { output_compression: s.output_compression }),
-      ...(s.output_format === 'gif' && {
-        frame_count: s.frame_count,
-        frame_duration_ms: s.frame_duration_ms,
-      }),
-      ...(previews(s) && { stream: true, partial_images: s.partial_images }),
+    if (previous && (!identifier(previous) || images.length || state)) {
+      throw new RequestError('云端续编请使用同项目已保存的请求编号，移除额外参考图或本地编辑状态。')
     }
+    if (
+      state &&
+      (typeof state !== 'string' ||
+        state.length > 33_555_456 ||
+        !images.length ||
+        images.length > 2 ||
+        s.n !== 1 ||
+        !canStream(s) ||
+        streaming(s) ||
+        mask ||
+        markup ||
+        s.store)
+    ) {
+      throw new RequestError(
+        '本地续编需要上一轮原图与匹配的状态，至多加一张参考图。请选择单张 PNG、JPEG 或 WebP，关闭流式、标注、遮罩及云端保存。',
+      )
+    }
+    await checkInputs(images, markup, mask)
+    options.signal.throwIfAborted()
+    const edit = !!images.length || !!previous
+    const save = edit && s.store === true
+    const fields = {
+      ...imageSettings(s),
+      prompt: prompt.trim(),
+      n: s.n,
+      ...(s.safety_identifier && { safety_identifier: s.safety_identifier }),
+      ...(state && { encrypted_edit_state: state }),
+      ...(streaming(s) && { stream: true, partial_images: previews(s) }),
+    }
+    const svg = svgSettings(s).svg
     let res: Response
-    if (images.length) {
+    if (!edit) {
+      res = await send('images/generations', JSON.stringify({ ...fields, svg }))
+    } else if (!save && !previous && images.every((ref) => typeof ref !== 'string')) {
       const form = new FormData()
-      for (const [field, value] of Object.entries(fields)) form.append(field, String(value))
-      if (s.output_format === 'svg' && s.svg_model) form.append('svg[model]', s.svg_model)
+      for (const [name, value] of Object.entries(fields)) form.append(name, String(value))
+      if (svg) {
+        form.append('svg[model]', svg.model)
+        if (svg.reasoning) form.append('svg[reasoning][effort]', svg.reasoning.effort)
+      }
       images.forEach((file, i) =>
         form.append('image[]', file, 'reference-' + (i + 1) + '.' + file.type.slice(6)),
       )
       if (markup) form.append('markup', markup, 'markup.png')
-      res = await request('images/edits', key, signal, form)
+      if (mask) form.append('mask', mask, 'mask.png')
+      res = await send('images/edits', form)
     } else {
-      res = await request(
-        'images/generations',
-        key,
-        signal,
-        JSON.stringify(
-          s.output_format === 'svg' && s.svg_model ? { ...fields, svg: { model: s.svg_model } } : fields,
-        ),
+      // JSON Sunburst edits may otherwise be saved by default in eligible projects.
+      res = await send(
+        'images/edits',
+        JSON.stringify({
+          ...fields,
+          svg,
+          store: save,
+          ...(previous
+            ? { previous_request_id: previous }
+            : { images: await Promise.all(images.map(imageReference)) }),
+          ...(markup && { markup: await imageReference(markup) }),
+          ...(mask && { mask: await imageReference(mask) }),
+        }),
       )
     }
-    if (previews(s) && !res.headers.get('Content-Type')?.includes('application/json')) {
-      return streamResult(res, options, images.length ? 'image_edit' : 'image_generation')
+    let answer: Result
+    if (streaming(s) && !res.headers.get('Content-Type')?.includes('application/json')) {
+      answer = await streamResult(res, options, edit ? 'image_edit' : 'image_generation')
+    } else {
+      const { payload, items } = await responseData(res)
+      answer = await readImages(items, s, readMeta(payload))
     }
-    const { payload, items } = await responseData(res)
-    if (!items.length) throw new RequestError('OpenAI 未返回图片。')
-    return result(
-      items.map((item) => decodeImage(record(item), s.output_format)),
-      s,
-      payload,
-    )
+    // Eligibility still depends on the user's organization and retention settings.
+    answer.meta.stored = save && !!identifier(res.headers.get('x-request-id'))
+    return answer
   })
 }

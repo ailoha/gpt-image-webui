@@ -1,12 +1,9 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useMemo, type ReactNode } from 'react'
 import {
   SlidersHorizontal,
   ChevronDown,
   Dices,
   RotateCcw,
-  ImagePlus,
-  X,
-  PenLine,
   Sparkles,
   LoaderCircle,
   Settings2,
@@ -16,10 +13,11 @@ import {
   Info,
 } from 'lucide-react'
 import { type Settings, estimate, validate } from './api'
-import { defaults, dollars, isRaster } from './studio'
-import { Modal, Select, Picture } from './ui'
+import { defaults, dollars } from './studio'
+import { Modal, Select } from './ui'
 import { grants } from './Keys'
-import Markup from './Markup'
+import { References, useDimensions } from './References'
+import './composer.css'
 import Resolution from './ResolutionPicker'
 
 const qualities: [Settings['quality'], string][] = [
@@ -33,7 +31,27 @@ const qualities: [Settings['quality'], string][] = [
 const nums = (n: number, start = 1, suffix = ''): [number, string][] =>
   Array.from({ length: n }, (_, i) => [start + i, start + i + suffix])
 
-export type Draft = { settings: Settings; prompt: string; images: File[]; markup?: File }
+export type Draft = {
+  settings: Settings
+  prompt: string
+  images: File[]
+  markup?: File
+  mask?: File
+  references?: (File | string)[]
+  roles?: string[]
+  strictMask?: boolean
+  previous_request_id?: string
+  encrypted_edit_state?: string
+}
+
+export function buildPrompt(draft: Draft) {
+  const lines = (draft.references ?? draft.images).flatMap((_, i) => {
+    const role = draft.roles?.[i]?.trim()
+    return role ? ['图 ' + (i + 1) + ' · ' + role] : []
+  })
+  if (!draft.prompt.trim() || !lines.length) return draft.prompt.trim()
+  return lines.join('\n') + '\n\n' + draft.prompt.trim()
+}
 type Props = {
   draft: Draft
   change: (d: Partial<Draft>) => void
@@ -43,42 +61,68 @@ type Props = {
   run: () => void
   stop: () => void
   active: boolean
+  pro?: boolean
+  tools?: ReactNode
+  footer?: ReactNode
+  pickReferences?: () => void
+  queued?: boolean
+  chat?: boolean
 }
-export function Composer({ draft, change, inspiration, notify, busy, run, stop, active }: Props) {
-  const { settings: s, prompt, images, markup } = draft
+export function Composer({
+  draft,
+  change,
+  inspiration,
+  notify,
+  busy,
+  run,
+  stop,
+  active,
+  pro = false,
+  tools,
+  footer,
+  pickReferences,
+  queued = false,
+  chat = false,
+}: Props) {
+  const { settings: s, prompt, images, mask } = draft
+  const refs = draft.references ?? images
+  const encrypted = !!draft.encrypted_edit_state
+  const firstSize = useDimensions(refs[0])
+  const still = encrypted || !!draft.strictMask
   const [sizeReset, setSizeReset] = useState(0)
   const stillSize = useRef(defaults.size)
   const [help, setHelp] = useState(false)
   const [advanced, setAdvanced] = useState(false)
-  const [drawing, setDrawing] = useState(false)
-  const [drag, setDrag] = useState(false)
-  const picker = useRef<HTMLInputElement>(null)
   const advancedRef = useRef<HTMLDivElement>(null)
-  const set = (patch: Partial<Settings>) => change({ settings: { ...s, ...patch } })
+  const set = (patch: Partial<Settings>) => {
+    const next = { ...s, ...patch }
+    const release = draft.strictMask && (next.size !== firstSize || next.output_format !== 'png')
+    if (release) notify('尺寸或格式已更改，已关闭严格保留。')
+    change({ settings: next, ...(release && { strictMask: false }) })
+  }
   const cost = estimate(s)
   const { output_format: format } = s
   const gif = format === 'gif',
     svg = format === 'svg'
-  const error = validate(s, 'x', [])
-  function add(files: File[]) {
-    if (!files.length || busy) return
-    if (files.some((f) => !isRaster(f) || !f.size || f.size >= 50_000_000))
-      return notify('请添加小于 50 MB 的 PNG、JPEG 或 WebP 图片')
-    if (files.length + images.length > 16) return notify('最多可添加 16 张参考图')
-    change({ images: [...images, ...files] })
-  }
-  useEffect(() => {
-    if (!active) return
-    const paste = (e: ClipboardEvent) => {
-      if (document.querySelector('dialog[open]')) return
-      if (e.clipboardData?.files.length) {
-        e.preventDefault()
-        add([...e.clipboardData.files])
-      }
-    }
-    window.addEventListener('paste', paste)
-    return () => window.removeEventListener('paste', paste)
-  })
+  const noStream = gif || svg || s.n > 1 || chat || encrypted
+  const fieldError = useMemo(
+    () => validate(s, 'x', refs, draft.markup, mask),
+    [s, refs, draft.markup, mask],
+  )
+  const error =
+    fieldError ||
+    (draft.strictMask && firstSize && (s.output_format !== 'png' || s.size !== firstSize)
+      ? '严格保留需要使用首图尺寸并选择 PNG。'
+      : '') ||
+    (Array.from(buildPrompt(draft)).length > 32000 ? '含参考图用途在内，提示词最多 32,000 字。' : '')
+  const timing = Math.round(s.frame_duration_ms / 10) * 10
+  const pixels =
+    s.size
+      .split('x')
+      .map(Number)
+      .reduce((a, b) => a * b, 1) *
+    s.frame_count *
+    s.n
   function setFormat(output_format: Settings['output_format']) {
     const adjusted: Partial<Settings> = { output_format }
     if (output_format === 'svg') adjusted.n = 1
@@ -101,7 +145,7 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
           className="link muted"
           disabled={busy}
           onClick={() => {
-            change({ settings: { ...defaults } })
+            change({ settings: { ...defaults }, strictMask: false })
             setSizeReset((n) => n + 1)
             stillSize.current = defaults.size
             setAdvanced(false)
@@ -116,30 +160,24 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
         <div className="group">
           <div className="row between">
             <label htmlFor="prompt">提示词</label>
-            <button className="link" onClick={inspiration}>
-              <Dices />
-              随机灵感
-            </button>
+            <div className="row wrap promptLinks">
+              {tools}
+              <button className="link" onClick={inspiration}>
+                <Dices />
+                随机灵感
+              </button>
+            </div>
           </div>
-          <div
-            className={'promptBox' + (drag ? ' drag' : '')}
-            onDragOver={(e) => {
-              e.preventDefault()
-              setDrag(true)
-            }}
-            onDragLeave={() => setDrag(false)}
-            onDrop={(e) => {
-              e.preventDefault()
-              setDrag(false)
-              add([...e.dataTransfer.files])
-            }}
-          >
+          <References {...{ draft, change, active, notify, busy, pro, chat, pickReferences, firstSize }}>
             <textarea
               id="prompt"
               value={prompt}
               placeholder="描述画面中的主体、场景、光线和风格…"
-              maxLength={32000}
-              onChange={(e) => change({ prompt: e.target.value })}
+              onChange={(e) => {
+                const units = Array.from(e.target.value)
+                if (units.length > 32000) notify('最多保留前 32,000 个字符')
+                change({ prompt: units.slice(0, 32000).join('') })
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
                   e.preventDefault()
@@ -147,58 +185,8 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
                 }
               }}
             />
-            {images.length > 0 && (
-              <div className="refs">
-                {images.map((f, i) => (
-                  <div key={i}>
-                    <Picture src={f} alt={'参考图 ' + (i + 1)} />
-                    {!i && markup && <Picture src={markup} className="overlay" />}
-                    <button
-                      aria-label={'移除参考图 ' + (i + 1)}
-                      type="button"
-                      onClick={() =>
-                        change({ images: images.filter((_, j) => j !== i), markup: i ? markup : undefined })
-                      }
-                    >
-                      <X />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="promptFoot row between">
-              <input
-                type="file"
-                multiple
-                hidden
-                accept="image/jpeg,image/png,image/webp"
-                ref={picker}
-                onChange={(e) => {
-                  add([...(e.target.files || [])])
-                  e.target.value = ''
-                }}
-              />
-              <div className="row">
-                <button
-                  type="button"
-                  className="addRef"
-                  title="选择、拖放或粘贴图片，最多 16 张，每张小于 50 MB"
-                  onClick={() => picker.current?.click()}
-                >
-                  <ImagePlus />
-                  参考图{images.length > 0 ? ' ' + images.length : ''}
-                </button>
-                {!!images.length && (
-                  <button type="button" className="link" onClick={() => setDrawing(true)}>
-                    <PenLine />
-                    {markup ? '修改标注' : '标注首图'}
-                  </button>
-                )}
-              </div>
-              <small>{prompt.length} / 32000</small>
-            </div>
-          </div>
-          {markup && <span className="muted">请在提示词中说明标记区域的改动，并要求去掉笔迹。</span>}
+          </References>
+          {footer}
         </div>
         <div className="modelField">
           <button
@@ -224,6 +212,8 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
         <Resolution
           key={sizeReset + (gif ? '-gif' : '-image')}
           size={s.size}
+          pro={pro}
+          reference={firstSize}
           format={format}
           onSize={(size) => set({ size })}
         />
@@ -245,7 +235,7 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
             value={s.n}
             options={nums(10, 1, ' 张')}
             change={(n) => set({ n })}
-            disabled={svg}
+            disabled={svg || chat || encrypted}
             icon={<Layers />}
           />
         </div>
@@ -263,7 +253,7 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
           >
             <span className="row">
               <Settings2 />
-              高级设置
+              {pro ? '高级设置' : '更多设置'}
             </span>
             <span className="row">
               <small>{format.toUpperCase()}</small>
@@ -277,13 +267,15 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
                   label="格式"
                   value={format}
                   change={setFormat}
-                  options={[
-                    ['png', 'PNG'],
-                    ['jpeg', 'JPEG'],
-                    ['webp', 'WebP'],
-                    ['svg', 'SVG'],
-                    ['gif', 'GIF'],
-                  ]}
+                  options={
+                    [
+                      ['png', 'PNG'],
+                      ['jpeg', 'JPEG'],
+                      ['webp', 'WebP'],
+                      ...(!still ? [['svg', 'SVG'] as const] : []),
+                      ...(!still && !mask ? [['gif', 'GIF'] as const] : []),
+                    ] as [Settings['output_format'], string][]
+                  }
                 />
                 <Select<Settings['background']>
                   label="背景"
@@ -328,12 +320,90 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
                 />
                 <Select
                   label="流式预览"
-                  value={gif || svg || s.n > 1 ? 0 : s.partial_images}
-                  disabled={gif || svg || s.n > 1}
+                  value={noStream || s.stream === false ? 0 : s.partial_images}
+                  disabled={noStream}
                   options={[[0, '关闭'], ...nums(3, 1, ' 张')]}
-                  change={(partial_images) => set({ partial_images })}
+                  change={(partial_images) =>
+                    set({ partial_images, stream: partial_images > 0 || (pro && !!s.stream) })
+                  }
                 />
               </div>
+              {pro && (
+                <>
+                  <div className="pair">
+                    <Select
+                      label="传输方式"
+                      value={!noStream && (s.stream ?? s.partial_images > 0) ? 'sse' : 'json'}
+                      disabled={noStream}
+                      options={[
+                        ['json', '普通请求'],
+                        ['sse', '流式传输'],
+                      ]}
+                      change={(mode) =>
+                        set({
+                          stream: mode === 'sse',
+                          partial_images: mode === 'json' ? 0 : s.partial_images,
+                        })
+                      }
+                    />
+                    <Select<'low' | 'auto'>
+                      label="内容审核"
+                      value={s.moderation || 'auto'}
+                      options={[
+                        ['auto', '标准'],
+                        ['low', '较宽松'],
+                      ]}
+                      change={(moderation) => set({ moderation })}
+                    />
+                  </div>
+                  {s.moderation === 'low' && (
+                    <small className="muted">较宽松级别仍受平台安全政策约束。</small>
+                  )}
+                  {!chat && !encrypted && (refs.length > 0 || draft.previous_request_id) && (
+                    <div className="group">
+                      <label className="row proOption">
+                        <input
+                          type="checkbox"
+                          checked={!!s.store}
+                          onChange={(e) => set({ store: e.target.checked })}
+                        />
+                        允许 OpenAI 保存本次编辑
+                      </label>
+                      <small className="muted">
+                        仅限已开通的项目。可通过请求编号续编，整组编号从首次保存起 30
+                        天到期。零数据保留项目请使用本地连续编辑。
+                      </small>
+                    </div>
+                  )}
+                  <details className="expertConfig">
+                    <summary>匿名安全标识（可选）</summary>
+                    <input
+                      type="text"
+                      maxLength={128}
+                      value={s.safety_identifier || ''}
+                      aria-label="匿名安全标识"
+                      placeholder="请勿填写密钥或个人信息"
+                      autoComplete="off"
+                      onChange={(e) => {
+                        const id = e.target.value.trim()
+                        if (!id || /^(?!.*sk-)[a-z0-9_.:-]{1,128}$/i.test(id))
+                          set({ safety_identifier: id })
+                      }}
+                    />
+                    <div className="row wrap">
+                      <button
+                        className="link"
+                        onClick={() => set({ safety_identifier: crypto.randomUUID() })}
+                      >
+                        生成匿名编号
+                      </button>
+                      <button className="link muted" onClick={() => set({ safety_identifier: '' })}>
+                        清除编号
+                      </button>
+                    </div>
+                  </details>
+                </>
+              )}
               {svg && (
                 <label className="inputLabel">
                   SVG 编写模型（可选）
@@ -344,10 +414,29 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
                     value={s.svg_model || ''}
                     onChange={(e) => {
                       const id = e.target.value.trim()
-                      if (!id || /^(?!sk-)[a-zA-Z0-9._:-]{1,100}$/.test(id)) set({ svg_model: id })
+                      if (!id || /^(?!sk-)[a-zA-Z0-9._:-]{1,100}$/.test(id))
+                        set({ svg_model: id, ...(!id && { svg_effort: '' }) })
                     }}
                   />
                 </label>
+              )}
+              {svg && (pro || !!s.svg_effort) && (
+                <Select
+                  label="SVG 编写推理强度"
+                  disabled={!s.svg_model}
+                  value={s.svg_effort || ''}
+                  options={[
+                    ['', '使用模型默认值'],
+                    ['none', '无'],
+                    ['minimal', '极低'],
+                    ['low', '低'],
+                    ['medium', '中'],
+                    ['high', '高'],
+                    ['xhigh', '超高'],
+                    ['max', '最高'],
+                  ]}
+                  change={(svg_effort) => set({ svg_effort })}
+                />
               )}
               {gif && (
                 <div className="pair">
@@ -366,16 +455,59 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
                       step={10}
                       value={s.frame_duration_ms || ''}
                       onChange={(e) => set({ frame_duration_ms: +e.target.value })}
+                      onBlur={() => {
+                        if (
+                          timing >= 20 &&
+                          timing <= 2000 &&
+                          s.frame_duration_ms >= 20 &&
+                          s.frame_duration_ms <= 2000
+                        )
+                          set({ frame_duration_ms: timing })
+                      }}
                     />
                   </label>
+                </div>
+              )}
+              {gif && timing >= 20 && (
+                <div className="group">
+                  <div className="row wrap">
+                    {[
+                      [500, '慢速'],
+                      [200, '标准'],
+                      [100, '流畅'],
+                      [50, '快速'],
+                    ].map(([ms, label]) => (
+                      <button
+                        type="button"
+                        className="addRef"
+                        key={ms}
+                        aria-pressed={timing === ms}
+                        onClick={() => set({ frame_duration_ms: Number(ms) })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <small className="muted">
+                    {((s.frame_count * timing) / 1000).toFixed(2)} 秒 / 循环 · {+(1000 / timing).toFixed(1)}{' '}
+                    FPS · {isFinite(pixels) ? (pixels / 1e6).toFixed(2) + ' MP / 批' : '自动尺寸'}
+                  </small>
+                  {s.size !== 'auto' && (
+                    <small className="muted">
+                      总像素受项目与模型限制，若超限请缩小帧尺寸、减少帧数或生成数量。
+                    </small>
+                  )}
                 </div>
               )}
               <p className="muted">
                 {gif
                   ? 'GIF 需要项目权限。建议自动尺寸，在提示词中描述运动和循环方式。'
                   : svg
-                    ? 'SVG 需要项目权限，每次限一张，矢量化另计费。'
-                    : '单张静态图可开启流式预览，每张预览约 $0.003。'}
+                    ? 'SVG 需要项目权限，每次限一张，矢量化另计费。推理档位取决于编写模型。'
+                    : chat || encrypted
+                      ? '此模式限单张，暂不使用流式预览。'
+                      : '单张静态图可选 1–3 张预览，每张约 $0.003。' +
+                        (pro ? '流式传输关闭预览时仅接收成图。' : '')}
               </p>
             </div>
           )}
@@ -389,7 +521,13 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
       ) : (
         <button className="primary generate" disabled={!!error} onClick={run}>
           <Sparkles />
-          {images.length ? '编辑图像' : '生成图像'}
+          {queued
+            ? '加入队列'
+            : chat
+              ? '发送消息'
+              : refs.length || draft.previous_request_id
+                ? '编辑图像'
+                : '生成图像'}
           <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} ↵</kbd>
         </button>
       )}
@@ -420,7 +558,7 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
               <b>Sunburst</b> 适合精细编辑、文字排版与复杂画面。点「参考图」添加图片即可切换到编辑模式。
             </p>
             <p>
-              <b>画质</b> 控制细节。高级设置里的<b>构图复杂度</b>
+              <b>画质</b> 控制细节。设置里的<b>构图复杂度</b>
               控制规划程度。只改一处时可以调低，复杂布局建议选高。
             </p>
             <div className="infobox">
@@ -430,6 +568,45 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
                 和 GIF 请以实际账单为准。
               </p>
             </div>
+            {!(gif || svg) && (
+              <details className="qualityCosts" open={pro}>
+                <summary>对比不同画质的输出费用</summary>
+                {s.size === 'auto' ? (
+                  <p>先选择具体分辨率即可估算各档位的图片输出费用。</p>
+                ) : (
+                  <>
+                    <p className="muted">{s.size.replace('x', ' × ')} · 含所选预览，不含输入及主模型费用</p>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>画质</th>
+                          <th>单张</th>
+                          {s.n !== 1 && <th>本批 {s.n} 张</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {qualities.slice(1).map(([quality, label]) => {
+                          const single = estimate({
+                            ...s,
+                            quality,
+                            n: 1,
+                            ...(s.n !== 1 && { partial_images: 0 }),
+                          })
+                          const total = estimate({ ...s, quality })
+                          return (
+                            <tr key={quality} aria-current={quality === s.quality ? 'true' : undefined}>
+                              <th scope="row">{label}</th>
+                              <td>{single === null ? '—' : '$' + single.toFixed(5)}</td>
+                              {s.n !== 1 && <td>{total === null ? '—' : '$' + total.toFixed(5)}</td>}
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </>
+                )}
+              </details>
+            )}
             <div className="row between">
               <a
                 href="https://developers.openai.com/api/docs/guides/image-generation#calculating-costs"
@@ -444,17 +621,6 @@ export function Composer({ draft, change, inspiration, notify, busy, run, stop, 
             </div>
           </div>
         </Modal>
-      )}
-      {drawing && (
-        <Markup
-          image={images[0]}
-          initial={markup}
-          onClose={() => setDrawing(false)}
-          onApply={(file) => {
-            change({ markup: file })
-            setDrawing(false)
-          }}
-        />
       )}
     </section>
   )

@@ -18,25 +18,46 @@ import {
   Moon,
   PenLine,
   RotateCcw,
-  Search,
+  ListChecks,
+  ChartColumn,
+  Layers,
+  MessageCircle,
+  NotebookPen,
   Sparkles,
   Sun,
   Trash2,
   WandSparkles,
   X,
-  HardDrive,
-  ImagePlus,
 } from 'lucide-react'
 import './styles.css'
-import { generate, validate } from './api'
+import { type Result } from './api'
+import { type ChatTurn } from './assistant'
+import { preserveOutside } from './imageFiles'
+import { useJobs, pending, type Job, type Conversation } from './useJobs'
+import { previewFile, Tasks, Series } from './Tasks'
+import Prompts, { defaultMain, ModelField, useDrafts } from './Prompts'
+import { parseLocal, scopeId, writeLocal, checkLimits, local } from './workflow'
+import { type Profile, selectedProfile, settingsSlot, lockEvent, vaultKey } from './profiles'
+import { labelGallery } from './gallery'
+import Library, { useArtwork } from './Library'
+import { Suspense, lazy } from 'react'
+import { Select } from './ui'
+import './workspace.css'
+const Viewer = lazy(() => import('./Viewer'))
+const Usage = lazy(() => import('./Usage'))
+
 import {
   readGallery,
-  updateGallery,
+  saveGallery,
+  deleteGallery,
+  lockGallery,
+  galleryLocked,
+  clearGallery,
+  defaults,
   dollars,
   download,
   isRaster,
   prefs,
-  restoreSettings,
   samples,
   staticImage,
   type Artwork,
@@ -44,16 +65,16 @@ import {
 import { Composer, type Draft } from './Composer'
 import Keys from './Keys'
 import { Modal, Picture } from './ui'
-import { previousSite, projectName, storageKeys } from './storage'
-import { VAULT } from './vault'
+import { galleryDatabase, previousSite, projectName, storageKeys } from './storage'
 
 function elapsed(seconds: number) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
-function Waiting({ preview }: { preview?: Blob }) {
+function Waiting({ job, stop }: { job: Job; stop: () => void }) {
+  const preview = job.preview
   const [time, setTime] = useState(0)
   useEffect(() => {
-    const start = Date.now()
+    const start = job.started ?? Date.now()
     const timer = setInterval(() => setTime(Math.floor((Date.now() - start) / 1000)), 1000)
     return () => clearInterval(timer)
   }, [])
@@ -71,6 +92,14 @@ function Waiting({ preview }: { preview?: Blob }) {
         {preview ? '正在细化预览' : '正在生成图像'} · {elapsed(time)}
       </h3>
       <p>复杂画面可能需要几分钟，请保持页面打开。</p>
+      {preview && (
+        <button className="link" onClick={() => previewFile(preview)}>
+          下载预览 {(job.previewIndex ?? 0) + 1} · 首张 {((job.firstPreview ?? 0) / 1000).toFixed(1)} 秒
+        </button>
+      )}
+      <button className="secondary" onClick={stop}>
+        停止等待
+      </button>
     </div>
   )
 }
@@ -87,68 +116,241 @@ function imageInfo(item: Artwork, measured?: string) {
   return format + ' · ' + label + actual + ' px'
 }
 
+type Panel = 'series' | 'tasks' | 'usage' | 'prompts' | 'continue' | 'conversation'
+function settingsFor(profile: Profile) {
+  const slot = settingsSlot(storageKeys.settings, profile.id)
+  const result = { ...defaults }
+  try {
+    const stored = JSON.parse(prefs.get(slot) || '{}')
+    for (const [k, v] of Object.entries(defaults))
+      if (typeof v === typeof stored[k]) Object.assign(result, { [k]: stored[k] })
+    if (stored.stream === undefined && result.partial_images > 0) result.stream = true
+  } catch {
+    /* defaults */
+  }
+  result.store = false
+  return result
+}
 function App() {
   const [library, setLibrary] = useState(false)
   const [dark, setDark] = useState(() => prefs.get(storageKeys.theme) === 'dark')
+  const [pro, setPro] = useState(() => {
+    const s = settingsFor(selectedProfile())
+    return (
+      parseLocal('advanced', false) || s.moderation === 'low' || !!s.svg_effort || !!s.safety_identifier
+    )
+  })
+  const [panel, show] = useState<Panel>()
+  const [account, selectAccount] = useState(selectedProfile)
   const [key, setKey] = useState('')
   const [keyOpen, setKeyOpen] = useState(false)
-  const [locked, setLocked] = useState(() => !!prefs.get(VAULT))
-  const [draft, setDraft] = useState<Draft>(() => ({ prompt: '', settings: restoreSettings(), images: [] }))
+  const [locked, setLocked] = useState(() => !!prefs.get(vaultKey(account.id)))
+  const [auto, setAuto] = useState(() => parseLocal('autosave', false))
+  const [draft, setDraft] = useState<Draft>(() => ({
+    prompt: auto ? parseLocal('draft', '') : '',
+    settings: settingsFor(account),
+    images: [],
+  }))
   const [sample, setSample] = useState(0)
   const [items, setItems] = useState<Artwork[]>([])
   const [selected, setSelected] = useState<string>()
   const [measured, setMeasured] = useState<{ id: string; size: string }>()
   const [expanded, setExpanded] = useState(false)
   const [deleting, setDeleting] = useState<Artwork>()
-  const [preview, setPreview] = useState<Blob>()
-  const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState('')
   const [notice, setNotice] = useState('')
   const [storageIssue, setStorageIssue] = useState('')
-  const [term, setTerm] = useState('')
-  const [stars, setStars] = useState(false)
   const [keep, setKeep] = useState(() => prefs.get(storageKeys.keep) !== 'off')
+  const savePreference = useRef(keep)
+  savePreference.current = keep
   const [unsaved, setUnsaved] = useState<string[]>([])
+  const [parentId, parent] = useState<string>()
+  const [source, setSource] = useState<Artwork>()
+  const [chat, setChat] = useState(false)
+  const [model, setModel] = useState(() => parseLocal('mainModel', defaultMain))
+  const [action, setAction] = useState<Conversation['action']>('auto')
+  const [turns, setTurns] = useState<(ChatTurn & { id?: string })[]>([])
+  const [epoch, refresh] = useState(0)
   const noticeTimer = useRef<number | undefined>(undefined)
-  const request = useRef<AbortController | null>(null)
   const viewer = useRef<HTMLElement>(null)
-  const current = items.find((a) => a.id === selected)
-  const art = samples[sample]
-  const gallery = items.filter(
-    (a) => (!stars || a.starred) && a.prompt.toLowerCase().includes(term.trim().toLowerCase()),
+  const current = useArtwork(
+    items.find((a) => a.id === selected),
+    notify,
   )
-
+  const art = samples[sample]
+  const q = useJobs(key, { organization: account.organization, project: account.project }, complete, notify)
+  const allPending = q.jobs.filter(pending)
+  const running = allPending.find((j) => j.state === '执行中')
+  const chatPending = allPending.some((j) => !!j.conversation)
+  const busy = !!running
+  const failure = q.failure,
+    setFailure = q.fail
+  const mode = pro && chat
+  const galleryEpoch = useRef(0)
+  useDrafts(draft.prompt, auto)
   function notify(message: string) {
-    window.clearTimeout(noticeTimer.current)
     setNotice(message)
-    noticeTimer.current = window.setTimeout(() => setNotice(''), 3500)
+    window.clearTimeout(noticeTimer.current)
+    noticeTimer.current = window.setTimeout(() => setNotice(''), 3600)
   }
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     prefs.set(storageKeys.theme, dark ? 'dark' : 'light')
   }, [dark])
   useEffect(() => {
+    const version = galleryEpoch.current
     readGallery()
-      .then((rows) =>
-        setItems((prev) => [...prev, ...rows.filter((row) => !prev.some((a) => a.id === row.id))]),
-      )
+      .then((rows) => {
+        if (version === galleryEpoch.current)
+          setItems((prev) => [...prev, ...rows.filter((r) => !prev.some((v) => v.id === r.id))])
+      })
       .catch(() => setStorageIssue('无法读取本机作品库，请检查浏览器存储权限。'))
-    function storage(event: StorageEvent) {
-      if (event.key === VAULT || event.key === null) {
-        setKey('')
-        setLocked(!!prefs.get(VAULT))
-        setKeyOpen(false)
+  }, [])
+  useEffect(() => {
+    if (
+      !prefs.set(
+        settingsSlot(storageKeys.settings, account.id),
+        JSON.stringify({ ...draft.settings, store: false }),
+      )
+    )
+      setStorageIssue('浏览器未允许本机存储，设置不会保留。')
+  }, [account.id, draft.settings])
+  useEffect(() => {
+    writeLocal('advanced', pro)
+  }, [pro])
+  useEffect(() => {
+    if (model) writeLocal('mainModel', model)
+  }, [model])
+  const lockRef = useRef(lock)
+  lockRef.current = lock
+  useEffect(() => {
+    function storage(e: StorageEvent) {
+      if (e.key === local('purge') && e.newValue) {
+        window.location.reload()
+        return
       }
+      if (e.key === lockEvent || e.key === vaultKey(account.id) || e.key === null) lockRef.current(false)
     }
     window.addEventListener('storage', storage)
     return () => window.removeEventListener('storage', storage)
-  }, [])
+  }, [account.id])
   useEffect(() => {
-    if (!prefs.set(storageKeys.settings, JSON.stringify(draft.settings)))
-      setStorageIssue('浏览器未允许本机存储，设置不会保留。')
-  }, [draft.settings])
+    if (!key || !account.minutes) return
+    let last = Date.now()
+    const update = () => {
+      if (Date.now() - last >= account.minutes * 60000) lockRef.current(true)
+      else last = Date.now()
+    }
+    const tick = () => {
+      if (Date.now() - last >= account.minutes * 60000) lockRef.current(true)
+    }
+    const timer = setInterval(tick, 5000)
+    window.addEventListener('keydown', update)
+    window.addEventListener('pointerdown', update)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('keydown', update)
+      window.removeEventListener('pointerdown', update)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [key, account.minutes])
+  useEffect(() => {
+    if (!allPending.length) return
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [allPending.length])
+  function lock(broadcast = true) {
+    q.reset()
+    galleryEpoch.current++
+    setKey('')
+    setKeyOpen(false)
+    setLocked(!!prefs.get(vaultKey(account.id)))
+    setExpanded(false)
+    setDeleting(undefined)
+    setSelected(undefined)
+    show(undefined)
+    setSource(undefined)
+    parent(undefined)
+    setTurns([])
+    setChat(false)
+    refresh((n) => n + 1)
+    setDraft((d) => ({ prompt: '', images: [], settings: { ...d.settings, store: false } }))
+    lockGallery()
+    void galleryLocked()
+      .then((yes) => {
+        if (yes) setItems((prev) => prev.filter((item) => unsaved.includes(item.id)))
+      })
+      .catch(() => {})
+    if (broadcast) writeLocal('lock', crypto.randomUUID())
+    notify('本页已锁定')
+  }
+  async function clearAll() {
+    if (allPending.length) return notify('请先停止或移除队列中的任务')
+    if (
+      !confirm('将不可恢复地删除本站所有配置、密钥、模板、预算、历史、作品及加密作品。请先备份。确定清除？')
+    )
+      return
+    try {
+      await clearGallery()
+      for (const k of Object.keys(localStorage))
+        if (k.startsWith(galleryDatabase + ':') || k.startsWith(projectName + ':') || k.startsWith('zj:'))
+          localStorage.removeItem(k)
+      writeLocal('purge', crypto.randomUUID())
+      window.location.reload()
+    } catch {
+      alert('清除未完成，请检查站点存储权限。')
+    }
+  }
+  function applyKey(next: string, msg: string, p = account) {
+    const switched = account.id !== p.id
+    if (!next) lock()
+    if (
+      switched ||
+      (key && (next !== key || p.organization !== account.organization || p.project !== account.project))
+    ) {
+      q.reset()
+      parent(undefined)
+      setTurns([])
+      setSource(undefined)
+      setDraft((d) => ({
+        prompt: d.prompt,
+        settings: switched ? settingsFor(p) : { ...d.settings, store: false },
+        images: [],
+      }))
+    }
+    if (switched) {
+      const active = settingsFor(p)
+      if (active.moderation === 'low' || active.safety_identifier || active.svg_effort) setPro(true)
+    }
+    selectAccount(p)
+    setKey(next)
+    setLocked(!!prefs.get(vaultKey(p.id)))
+    setKeyOpen(false)
+    setFailure('')
+    notify(msg)
+  }
   function change(delta: Partial<Draft>) {
-    setDraft((prev) => ({ ...prev, ...delta }))
+    setDraft((prev) => {
+      const next = { ...prev, ...delta }
+      if (delta.images || delta.references) {
+        const before = (prev.references ?? prev.images)[0],
+          after = (next.references ?? next.images)[0]
+        if (before && before !== after) {
+          next.strictMask = false
+        }
+        if (before !== after || (next.previous_request_id && after)) {
+          next.encrypted_edit_state = undefined
+          next.previous_request_id = undefined
+          next.settings = { ...next.settings, store: false }
+        }
+      }
+      return next
+    })
+    if (delta.images && !delta.images.length && !delta.references?.length) parent(undefined)
     setFailure('')
   }
   function focusPrompt() {
@@ -159,7 +361,6 @@ function App() {
     })
   }
   function useSample(i: number) {
-    if (busy) return
     setSample(i)
     setSelected(undefined)
     setExpanded(false)
@@ -172,103 +373,277 @@ function App() {
     setLibrary(false)
     setFailure('')
   }
-  function edit(item: Artwork, reference: boolean) {
-    if (busy) return
-    const file = new File([item.blob], item.id + '.' + item.settings.output_format, {
-      type: item.blob.type,
-    })
-    change(
-      reference
-        ? { images: [file], markup: undefined, prompt: '', settings: { ...item.settings, n: 1 } }
-        : { images: [], markup: undefined, prompt: item.prompt, settings: item.settings },
-    )
-    setExpanded(false)
-    choose(item.id)
-    focusPrompt()
-    notify(
-      reference
-        ? '已设为参考图，请描述要修改的内容'
-        : item.edited
-          ? '已复用提示词和参数，请重新添加所需的参考图'
-          : '已复用提示词和参数',
-    )
-  }
   function visit(lib: boolean) {
     setLibrary(lib)
     window.scrollTo({ top: 0 })
   }
-  async function generateNow() {
-    if (request.current || busy) return
-    const { settings, prompt, images, markup } = draft
-    const error = validate(settings, prompt, images, markup)
-    if (error) {
-      notify(error)
-      if (!prompt.trim()) focusPrompt()
+  function setMode(enable: boolean) {
+    if (enable === pro) return
+    if (chatPending) return notify('请先等待对话任务完成')
+    if (
+      !enable &&
+      (draft.previous_request_id ||
+        draft.encrypted_edit_state ||
+        draft.mask ||
+        draft.settings.store ||
+        draft.references?.some((v) => typeof v === 'string')) &&
+      !confirm('切换到普通模式会退出连续编辑，并移除遮罩和远程引用。继续？')
+    )
+      return
+    if (!enable) {
+      setChat(false)
+      parent(undefined)
+      setTurns([])
+      setDraft((d) => ({
+        prompt: d.prompt,
+        images: d.images,
+        roles: d.roles?.filter((_, i) => typeof d.references?.[i] !== 'string'),
+        markup: typeof d.references?.[0] === 'string' ? undefined : d.markup,
+        settings: {
+          ...d.settings,
+          store: false,
+          moderation: 'auto',
+          safety_identifier: '',
+          svg_effort: '',
+          stream: false,
+          partial_images: 0,
+        },
+      }))
+    }
+    setPro(enable)
+  }
+  function toggleChat(enable: boolean) {
+    if (enable === chat) return
+    if (
+      enable &&
+      (draft.markup || draft.previous_request_id || draft.encrypted_edit_state || draft.settings.store) &&
+      !confirm('对话模式会移除标注、退出续编并关闭云端保存。继续？')
+    )
+      return
+    if (chatPending) return notify('请等待当前对话完成')
+    setChat(enable)
+    parent(undefined)
+    setDraft((d) => ({
+      prompt: d.prompt,
+      images: d.images,
+      references: d.references,
+      roles: d.roles,
+      mask: d.mask,
+      strictMask: d.strictMask,
+      settings: { ...d.settings, n: 1, store: false, stream: false, partial_images: 0 },
+    }))
+  }
+  function addFromLibrary(files: File[]) {
+    const cap = draft.encrypted_edit_state ? 2 : 16
+    if (draft.previous_request_id) return notify('请先退出云端续编')
+    if (files.length + (draft.references ?? draft.images).length > cap)
+      return notify('最多添加 ' + cap + ' 张图片')
+    change({
+      images: [...draft.images, ...files],
+      references: [...(draft.references ?? draft.images), ...files],
+    })
+    visit(false)
+    setExpanded(false)
+    focusPrompt()
+  }
+  function edit(a: Artwork, reference: boolean) {
+    if (pro && reference && (a.editState || (a.meta?.stored && a.meta.requestId))) {
+      setSource(a)
+      show('continue')
       return
     }
-    if (!key) {
-      setKeyOpen(true)
-      return
+    void beginEdit(a, reference ? '普通' : '复用')
+  }
+  async function beginEdit(a: Artwork, kind: '复用' | '普通' | '本地' | '云端') {
+    if (kind === '本地' || kind === '云端') {
+      if (!key) {
+        setKeyOpen(true)
+        return
+      }
+      if (a.originProject !== (await scopeId(key, account.organization, account.project)))
+        return alert('请切回生成此作品时的密钥、组织和项目，或选普通编辑。')
     }
-    const controller = new AbortController()
-    request.current = controller
-    setBusy(true)
-    setFailure('')
-    setPreview(undefined)
-    requestAnimationFrame(() => viewer.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
-    try {
-      const response = await generate({
+    show(undefined)
+    setSource(undefined)
+    setChat(false)
+    const settings = { ...defaults, ...a.settings, store: false }
+    const file = new File([a.blob], a.id + '.' + a.settings.output_format, { type: a.blob.type })
+    parent(kind === '复用' ? undefined : a.id)
+    if (settings.moderation === 'low' || settings.safety_identifier || settings.svg_effort) setPro(true)
+    if (kind === '复用') {
+      if (a.mask || a.references?.some((r) => typeof r === 'string') || a.settings.moderation === 'low')
+        setPro(true)
+      setDraft({
+        prompt: a.prompt,
         settings,
-        prompt,
-        key,
-        images,
-        markup,
-        signal: controller.signal,
-        onPreview: setPreview,
+        images: a.images || [],
+        references: a.references,
+        roles: a.roles,
+        mask: a.mask,
+        markup: a.markup,
+        strictMask: !!a.mask && a.strictMask,
       })
-      const created = Date.now()
-      const results: Artwork[] = await Promise.all(
-        response.files.map(async (blob, i) => ({
+      notify(
+        a.edited && !a.images?.length && !a.references?.length
+          ? '已复用参数，请重新添加参考图'
+          : '已复用提示词和参数',
+      )
+    } else {
+      settings.n = 1
+      if (kind !== '普通') {
+        settings.stream = false
+        settings.partial_images = 0
+      }
+      settings.store = kind === '云端'
+      setDraft({
+        images: kind === '云端' ? [] : [file],
+        settings,
+        prompt: '',
+        previous_request_id: kind === '云端' ? a.meta?.requestId : undefined,
+        encrypted_edit_state: kind === '本地' ? a.editState : undefined,
+      })
+      notify('请描述这次要修改的内容')
+    }
+    setExpanded(false)
+    choose(a.id)
+    focusPrompt()
+  }
+  async function complete(job: Job, response: Result) {
+    const version = galleryEpoch.current
+    const d = job.draft,
+      created = Date.now(),
+      settings = d.settings,
+      results: Artwork[] = []
+    let failed = response.failed
+    for (const [i, original] of response.files.entries()) {
+      try {
+        let blob = await staticImage(original)
+        let strict = false
+        if (d.strictMask && d.mask && d.images[0])
+          try {
+            blob = await preserveOutside(d.images[0], d.mask, original)
+            strict = true
+          } catch {
+            setStorageIssue('输出尺寸或格式不匹配，无法合成未选区域。已保留 API 原图。')
+          }
+        results.push({
           id: crypto.randomUUID(),
           created: created - i,
-          prompt: prompt.trim(),
+          prompt: d.prompt.trim(),
           settings,
-          edited: !!images.length,
-          blob: await staticImage(blob),
+          edited: !!(d.images.length || d.references?.length || d.previous_request_id || job.parentId),
+          blob,
+          rawSvg: original.type === 'image/svg+xml' ? original : undefined,
           starred: false,
           batchCost: response.cost,
-        })),
-      )
-      setItems((prev) => [...results, ...prev])
-      setSelected(results[0].id)
-      if (keep) {
-        try {
-          await updateGallery((store) => {
-            for (const item of results) store.put(item)
-          })
-        } catch {
-          setUnsaved((prev) => [...prev, ...results.map((a) => a.id)])
-          setStorageIssue('作品保存失败，请先下载原图，再检查本机存储空间。')
-        }
-      } else setUnsaved((prev) => [...prev, ...results.map((a) => a.id)])
-      if (results.length < settings.n) notify('本次仅返回 ' + results.length + ' 张图像')
-    } catch (e) {
-      setFailure(
-        controller.signal.aborted
-          ? '已停止等待。OpenAI 可能仍会完成请求并计费。'
-          : (e as Error).message || '生成失败，请稍后重试。',
-      )
-    } finally {
-      request.current = null
-      setBusy(false)
-      setPreview(undefined)
+          batchId: job.id,
+          durationMs: created - (job.started ?? created),
+          parentId: job.parentId,
+          meta: response.meta,
+          originProject: job.scope,
+          editState: strict ? undefined : response.states[i],
+          images: d.images,
+          references: d.references,
+          roles: d.roles,
+          markup: d.markup,
+          mask: d.mask,
+          strictMask: strict,
+        })
+      } catch {
+        failed++
+      }
     }
+    if (version !== galleryEpoch.current) return []
+    if (!results.length) throw new Error('未取得可显示的成图，请先核对用量。')
+    setItems((prev) => [...results, ...prev])
+    setSelected(results[0].id)
+    if (job.conversation) {
+      const item = results[0]
+      setTurns((prev) => [
+        ...prev.map((t) => ({ ...t, image: undefined })),
+        { role: 'user', text: d.prompt },
+        {
+          role: 'assistant',
+          text: response.meta.text || '',
+          image: isRaster(item.blob) ? item.blob : undefined,
+          id: item.id,
+        },
+      ])
+      setDraft((prev) => ({
+        ...prev,
+        prompt: prev.prompt === d.prompt ? '' : prev.prompt,
+        images: [],
+        references: undefined,
+        roles: undefined,
+        mask: undefined,
+        strictMask: false,
+      }))
+    }
+    if (keep && savePreference.current) {
+      try {
+        const thumbs = await saveGallery(results)
+        if (version === galleryEpoch.current)
+          setItems((prev) => prev.map((a) => (thumbs.has(a.id) ? { ...a, ...thumbs.get(a.id) } : a)))
+      } catch {
+        setUnsaved((prev) => [...prev, ...results.map((r) => r.id)])
+        setStorageIssue('作品只在本页保留，请下载原图，检查存储空间或解锁作品库。')
+      }
+    } else setUnsaved((prev) => [...prev, ...results.map((r) => r.id)])
+    if (failed || results.length < settings.n)
+      notify(
+        '本批保留 ' +
+          results.length +
+          ' 张，另有 ' +
+          Math.max(failed, settings.n - results.length) +
+          ' 张未返回或无法读取。',
+      )
+    return results.map((a) => a.id)
   }
+  async function submit(drafts: Draft[], series = false) {
+    if (!key) {
+      show(undefined)
+      setKeyOpen(true)
+      return false
+    }
+    const history = turns.slice(-12).map((t) => ({ role: t.role, text: t.text, image: t.image }))
+    const parentForJob = mode && action !== 'generate' ? turns.at(-1)?.id : parentId
+    const ok = await q.enqueue(
+      drafts,
+      parentForJob,
+      mode ? { history, action, mainModel: model } : undefined,
+      series,
+    )
+    if (ok) {
+      if (draft.settings.store)
+        setDraft((prev) => ({ ...prev, settings: { ...prev.settings, store: false } }))
+      if (series || q.paused) show('tasks')
+      else if (!allPending.length)
+        requestAnimationFrame(() =>
+          viewer.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }),
+        )
+      else notify('已加入队列')
+    }
+    return ok
+  }
+  function generateNow() {
+    if (!draft.prompt.trim()) {
+      notify('请先输入提示词')
+      focusPrompt()
+      return
+    }
+    void submit([draft])
+  }
+  function openWork(id: string) {
+    show(undefined)
+    setSelected(id)
+    setExpanded(true)
+  }
+
   async function star(a: Artwork) {
     const next = { ...a, starred: !a.starred }
     if (!unsaved.includes(a.id)) {
       try {
-        await updateGallery((store) => store.put(next))
+        await labelGallery([next])
       } catch {
         return notify('收藏失败，请检查存储空间')
       }
@@ -278,7 +653,7 @@ function App() {
   async function remove(a: Artwork) {
     if (!unsaved.includes(a.id)) {
       try {
-        await updateGallery((store) => store.delete(a.id))
+        await deleteGallery([a.id])
       } catch {
         setDeleting(undefined)
         notify('删除失败，请检查存储权限')
@@ -293,7 +668,7 @@ function App() {
     setDeleting(undefined)
   }
   const total = current ? items.length : samples.length
-  const position = current ? items.indexOf(current) : sample
+  const position = current ? items.findIndex((a) => a.id === current.id) : sample
   function step(direction: number) {
     const next = (position + direction + total) % total
     if (current) setSelected(items[next].id)
@@ -386,6 +761,14 @@ function App() {
             </button>
           </nav>
           <div className="headActions row">
+            <div className="wk-modes">
+              <button aria-pressed={!pro} aria-label="普通模式" onClick={() => setMode(false)}>
+                普通
+              </button>
+              <button aria-pressed={pro} aria-label="高级模式" onClick={() => setMode(true)}>
+                高级
+              </button>
+            </div>
             <button className="keyButton" onClick={() => setKeyOpen(true)} title={tip} aria-label={tip}>
               {locked && !key ? <LockKeyhole /> : <KeyRound />}
               <span>{key ? 'API Key' : locked ? '解锁 API Key' : '配置 API Key'}</span>
@@ -421,9 +804,115 @@ function App() {
         </div>
       )}
       <main className="container">
+        {!library && (pro || allPending.length > 0 || q.paused) && (
+          <div className="row between wrap wk-bar">
+            {pro && (
+              <div className="wk-tabs">
+                <button aria-pressed={!chat} onClick={() => toggleChat(false)}>
+                  专业生图
+                </button>
+                <button aria-pressed={chat} onClick={() => toggleChat(true)}>
+                  <MessageCircle />
+                  对话创作
+                </button>
+              </div>
+            )}
+            <div className="row wrap">
+              {pro && !mode && (
+                <button className="link" onClick={() => show('series')}>
+                  <Layers />
+                  批量创作
+                </button>
+              )}
+              <button className="link" onClick={() => show('tasks')}>
+                <ListChecks />
+                任务队列 {allPending.length || ''}
+                {q.paused ? ' · 暂停' : ''}
+              </button>
+              <button className="link" onClick={() => show('usage')}>
+                <ChartColumn />
+                用量与预算
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="workspace" hidden={library}>
           <Composer
-            busy={busy}
+            key={epoch}
+            busy={!!chatPending}
+            pro={pro}
+            chat={mode}
+            queued={!!allPending.length && !mode}
+            tools={
+              <button
+                type="button"
+                className="link"
+                aria-label="提示词工具"
+                onClick={() => show('prompts')}
+              >
+                <NotebookPen />
+                工具
+              </button>
+            }
+            pickReferences={() => visit(true)}
+            footer={
+              mode ? (
+                <div className="wk-chat">
+                  <div className="row between wrap">
+                    <button className="link" onClick={() => show('conversation')}>
+                      对话记录 · {turns.length / 2} 轮
+                    </button>
+                    <button
+                      className="link muted"
+                      onClick={() => {
+                        setTurns([])
+                        parent(undefined)
+                      }}
+                    >
+                      新对话
+                    </button>
+                  </div>
+                  <div className="wk-fields">
+                    <ModelField model={model} set={setModel} />
+                    <Select
+                      label="对话操作"
+                      value={action}
+                      change={setAction}
+                      options={[
+                        ['auto', '自动'],
+                        ['generate', '生成新图'],
+                        ['edit', '编辑图片'],
+                      ]}
+                    />
+                  </div>
+                  <small className="muted">
+                    主模型另计费。发送最近 6 轮文字，编辑时附上一张可用位图。仅本页保留对话。
+                  </small>
+                </div>
+              ) : draft.encrypted_edit_state || draft.previous_request_id ? (
+                <div className="wk-chat">
+                  <b>{draft.encrypted_edit_state ? '本地状态续编' : '云端请求续编'}</b>
+                  <small>
+                    额外上下文会产生输入费用。
+                    {draft.previous_request_id ? '整组记录从首次保存起 30 天失效。' : '保持首张图片不变。'}
+                  </small>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      parent(undefined)
+                      change({
+                        previous_request_id: undefined,
+                        encrypted_edit_state: undefined,
+                        settings: { ...draft.settings, store: false },
+                      })
+                    }}
+                  >
+                    退出续编
+                  </button>
+                </div>
+              ) : null
+            }
             active={!library}
             draft={draft}
             change={change}
@@ -432,7 +921,10 @@ function App() {
               useSample((sample + 1 + Math.floor(Math.random() * (samples.length - 1))) % samples.length)
             }
             run={generateNow}
-            stop={() => request.current?.abort()}
+            stop={() => {
+              const job = allPending.find((j) => j.conversation)
+              if (job) q.stop(job.id)
+            }}
           />
           <section ref={viewer} className="card viewer" aria-label="图像预览">
             <div className="row between sectionhead">
@@ -482,14 +974,34 @@ function App() {
             {failure && (
               <div className="alert" role="alert">
                 <CircleAlert />
-                {failure}
+                <div className="wk-pre">
+                  {failure.split('\n')[0]}
+                  {failure.includes('\n') && (
+                    <details>
+                      <summary>错误详情</summary>
+                      {failure.split('\n').slice(1).join('\n')}
+                      <br />
+                      <button
+                        className="link"
+                        onClick={() =>
+                          navigator.clipboard
+                            .writeText(failure)
+                            .then(() => notify('已复制'))
+                            .catch(() => notify('请手动复制'))
+                        }
+                      >
+                        复制详情
+                      </button>
+                    </details>
+                  )}
+                </div>
                 <button className="icon" aria-label="关闭错误" onClick={() => setFailure('')}>
                   <X />
                 </button>
               </div>
             )}
             {busy ? (
-              <Waiting preview={preview} />
+              <Waiting key={running.id} job={running} stop={() => q.stop(running.id)} />
             ) : (
               <>
                 <div className={'stage' + (current ? ' output' : ' sample')}>
@@ -544,7 +1056,7 @@ function App() {
                           aria-pressed={current.id === item.id}
                           onClick={() => choose(item.id)}
                         >
-                          <Picture lazy src={item.blob} />
+                          <Picture lazy src={item.thumb || item.blob} />
                         </button>
                       ))}
                     </div>
@@ -554,155 +1066,131 @@ function App() {
             )}
           </section>
         </div>
+
         {library && (
-          <section className="library">
-            <div className="row between wrap libhead">
-              <h2>
-                <Images />
-                作品库 <small>{items.length} 张</small>
-              </h2>
-              <label className="row muted">
-                <HardDrive />
-                <input
-                  type="checkbox"
-                  checked={keep}
-                  onChange={(e) => {
-                    const next = e.target.checked
-                    setKeep(next)
-                    if (!prefs.set(storageKeys.keep, next ? 'on' : 'off')) notify('偏好只在本页生效')
-                  }}
-                />
-                在本机保存新作品及提示词
-              </label>
-            </div>
-            <p className="muted">
-              仅此浏览器可见，原始参考图不会保存。
-              {keep ? '清理网站数据前请下载保留重要作品。' : '新作品会在刷新或关闭后消失。'}
-            </p>
-            {busy && (
-              <button className="link pending" onClick={() => visit(false)}>
-                <LoaderCircle className="spin" />
-                正在生成，返回创作台
-              </button>
-            )}
-            {items.length > 0 && (
-              <div className="row between wrap filters">
-                <div className="row">
-                  <button aria-pressed={!stars} onClick={() => setStars(false)}>
-                    全部作品
-                  </button>
-                  <button aria-pressed={stars} onClick={() => setStars(true)}>
-                    <Heart />
-                    已收藏
-                  </button>
-                </div>
-                <label>
-                  <Search />
-                  <input
-                    type="search"
-                    aria-label="搜索作品"
-                    placeholder="搜索提示词"
-                    value={term}
-                    onChange={(e) => setTerm(e.target.value)}
-                  />
-                </label>
-              </div>
-            )}
-            {gallery.length ? (
-              <div className="grid">
-                {gallery.map((a) => (
-                  <div className="card tile" key={a.id}>
-                    <button
-                      className="tileimg"
-                      aria-label="查看作品"
-                      onClick={() => {
-                        setSelected(a.id)
-                        setExpanded(true)
-                      }}
-                    >
-                      <Picture lazy src={a.blob} alt={a.prompt} />
-                    </button>
-                    <div className="tiledata">
-                      <p>{a.prompt}</p>
-                      <div className="row">
-                        <small>
-                          {unsaved.includes(a.id) ? '仅本页' : new Date(a.created).toLocaleDateString()}
-                        </small>
-                        {favorite(a)}
-                        <button className="icon" title="下载" aria-label="下载" onClick={() => download(a)}>
-                          <Download />
-                        </button>
-                        <button
-                          className="icon"
-                          title="删除"
-                          aria-label="删除"
-                          onClick={() => setDeleting(a)}
-                        >
-                          <Trash2 />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="empty">
-                <ImagePlus />
-                <h3>{items.length ? '没有匹配的作品' : '还没有作品'}</h3>
-                {items.length ? (
-                  <button
-                    className="secondary"
-                    onClick={() => {
-                      setStars(false)
-                      setTerm('')
-                    }}
-                  >
-                    清除筛选
-                  </button>
-                ) : (
-                  <button className="primary" onClick={() => visit(false)}>
-                    <Sparkles />
-                    开始创作
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
+          <Library
+            key={epoch}
+            items={items}
+            setItems={setItems}
+            keep={keep}
+            setKeep={setKeep}
+            unsaved={unsaved}
+            notify={notify}
+            open={openWork}
+            onUse={addFromLibrary}
+            onHome={() => visit(false)}
+            advanced={pro}
+          />
         )}
       </main>
-      {expanded && (
-        <Modal title={current ? '作品详情' : art.title} wide onClose={() => setExpanded(false)}>
-          <div
-            className="detail"
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowLeft') step(-1)
-              if (e.key === 'ArrowRight') step(1)
+      <Suspense fallback={<div className="toast">载入中…</div>}>
+        {expanded && (!selected || current) && (
+          <Viewer
+            item={current}
+            items={items}
+            sample={art}
+            onClose={() => setExpanded(false)}
+            onSelect={setSelected}
+            step={step}
+            actions={current ? actions(current) : useButton}
+            advanced={pro}
+            notify={notify}
+          />
+        )}
+        {panel === 'usage' && (
+          <Usage
+            rows={q.rows}
+            limits={q.limits}
+            save={q.saveLimits}
+            clear={q.wipe}
+            close={() => show(undefined)}
+          />
+        )}
+        {panel === 'prompts' && (
+          <Prompts
+            draft={draft}
+            apply={(prompt, s) => {
+              if (s && (s.moderation === 'low' || s.svg_effort)) setPro(true)
+              change({ prompt, ...(s && !mode ? { settings: { ...s, store: false } } : {}) })
+              show(undefined)
+              focusPrompt()
             }}
-          >
-            <Picture
-              key={current?.id || art.url}
-              src={current?.blob || art.url}
-              alt={current ? '作品原图' : art.title}
-              onLoad={readDimensions}
-            />
-            {metadata}
-            <p>{current?.prompt || art.prompt}</p>
-            <div className="row between wrap">
-              <div className="row">
-                {total > 1 && (
-                  <>
-                    <button className="icon" aria-label="上一个" onClick={() => step(-1)}>
-                      <ChevronLeft />
-                    </button>
-                    {position + 1} / {total}
-                    <button className="icon" aria-label="下一个" onClick={() => step(1)}>
-                      <ChevronRight />
-                    </button>
-                  </>
+            close={() => show(undefined)}
+            token={key}
+            context={{ organization: account.organization, project: account.project }}
+            model={model}
+            setModel={setModel}
+            log={q.logText}
+            auto={auto}
+            toggle={(v) => {
+              writeLocal('autosave', v)
+              setAuto(v)
+            }}
+            pro={pro}
+            blocked={checkLimits(q.limits, q.rows, 0, 1).blocked}
+            limitsEnabled={!!(q.limits.amount || q.limits.monthly || q.limits.daily || q.limits.confirm)}
+          />
+        )}
+      </Suspense>
+      {panel === 'series' && (
+        <Series draft={draft} submit={(list) => submit(list, true)} close={() => show(undefined)} />
+      )}
+      {panel === 'tasks' && (
+        <Tasks
+          q={q}
+          items={items}
+          close={() => show(undefined)}
+          open={openWork}
+          retry={(j) => {
+            if (!key) setKeyOpen(true)
+            else void q.enqueue([j.draft], j.parentId, j.conversation, true)
+          }}
+        />
+      )}
+      {panel === 'conversation' && (
+        <Modal title="对话记录" onClose={() => show(undefined)}>
+          <div className="wk-stack">
+            {!turns.length && <p>在创作台发送第一条指令。对话仅在当前页面保留。</p>}
+            {turns.map((t, i) => (
+              <div className="wk-record" key={i}>
+                <b>{t.role === 'user' ? '你' : '助手'}</b>
+                <p className="wk-pre">{t.text}</p>
+                {items.some((a) => a.id === t.id) && (
+                  <button className="wk-result" onClick={() => openWork(t.id!)}>
+                    <Picture src={items.find((a) => a.id === t.id)!.blob} alt="查看对话作品" />
+                  </button>
                 )}
               </div>
-              {current ? actions(current) : useButton}
-            </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {panel === 'continue' && source && (
+        <Modal title="选择编辑方式" onClose={() => show(undefined)}>
+          <div className="wk-stack">
+            <button className="secondary" onClick={() => beginEdit(source, '普通')}>
+              普通编辑
+            </button>
+            {source.editState && (
+              <>
+                <button className="primary" onClick={() => beginEdit(source, '本地')}>
+                  本地状态续编
+                </button>
+                <p className="muted">
+                  将上一轮原图与配对状态原样发送，保持同一项目。单张位图、无标注和流式预览。
+                </p>
+              </>
+            )}
+            {source.meta?.stored && (
+              <>
+                <button className="primary" onClick={() => beginEdit(source, '云端')}>
+                  云端请求续编
+                </button>
+                <p className="muted">
+                  引用同项目的上一次请求，需开通存储。续编默认请求保存，整组编号自首次保存起 30 天到期。
+                </p>
+              </>
+            )}
           </div>
         </Modal>
       )}
@@ -722,13 +1210,10 @@ function App() {
       {keyOpen && (
         <Keys
           active={key}
-          apply={(k, msg) => {
-            setKey(k)
-            setLocked(!!prefs.get(VAULT))
-            setKeyOpen(false)
-            setFailure('')
-            notify(msg)
-          }}
+          profile={account}
+          pro={pro}
+          apply={applyKey}
+          clearAll={clearAll}
           onClose={() => setKeyOpen(false)}
         />
       )}

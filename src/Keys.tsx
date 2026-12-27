@@ -1,22 +1,48 @@
+import { basic, profiles, vaultKey, storeProfile, type Profile, settingsSlot } from './profiles'
+import { storageKeys } from './storage'
+import { writeLocal } from './workflow'
 import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, Eye, EyeOff, KeyRound, LoaderCircle, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { checkKey } from './api'
 import { prefs } from './studio'
 import { Modal } from './ui'
-import { seal, unseal, VAULT } from './vault'
+import { seal, unseal } from './vault'
 
 export const grants = 'https://platform.openai.com/settings/organization/billing/credit-grants'
 
 export default function Keys({
-  active,
+  active: session,
+  profile,
+  pro,
+  clearAll,
   apply,
   onClose,
 }: {
   active: string
-  apply: (key: string, message: string) => void
+  profile: Profile
+  pro: boolean
+  clearAll: () => void
+  apply: (key: string, message: string, p?: Profile) => void
   onClose: () => void
 }) {
+  const [entry, select] = useState(profile)
+  const accounts = profiles()
+  const active = entry.id === profile.id ? session : ''
+  const VAULT = vaultKey(entry.id)
   const saved = prefs.get(VAULT)
+  function switchTo(p: Profile) {
+    select(p)
+    setReport('')
+    setError('')
+    setPass('')
+    setShow(false)
+    setForget(false)
+    const has = !!prefs.get(vaultKey(p.id)),
+      sameId = p.id === profile.id
+    setKey(sameId ? session : '')
+    setUnlock(has && (!sameId || !session))
+    setRemember(has)
+  }
   const [unlock, setUnlock] = useState(Boolean(saved && !active))
   const [key, setKey] = useState(active)
   const [remember, setRemember] = useState(Boolean(saved))
@@ -42,6 +68,14 @@ export default function Keys({
     setReport('')
     setError('')
     try {
+      if (
+        !entry.name.trim() ||
+        [entry.name, entry.project, entry.organization].some((v) => /sk-/i.test(v)) ||
+        [entry.project, entry.organization].some((v) => v && !/^[a-z0-9_.:-]{1,128}$/i.test(v))
+      ) {
+        setError('请检查配置名称和 ID，密钥只可填入 Key 栏。')
+        return
+      }
       let token = key.trim()
       if (unlock && saved) {
         try {
@@ -60,7 +94,7 @@ export default function Keys({
         request.current = controller
         const timer = setTimeout(() => controller.abort(), 15000)
         try {
-          const ids = await checkKey(token, controller.signal)
+          const ids = await checkKey(token, controller.signal, entry)
           setReport(
             ids.length
               ? '模型列表可见 ' +
@@ -95,8 +129,14 @@ export default function Keys({
           return
         }
       }
-      if (alive.current)
-        apply(token, unlock ? '已解锁本机密钥' : remember ? '已在本机加密保存' : '本页已启用 API Key')
+      if (alive.current) {
+        storeProfile(entry)
+        apply(
+          token,
+          unlock ? '已解锁本机密钥' : remember ? '已在本机加密保存' : '本页已启用 API Key',
+          entry,
+        )
+      }
     } catch {
       setError('本机加密不可用，请使用 HTTPS 或改为临时使用。')
     } finally {
@@ -121,6 +161,34 @@ export default function Keys({
             Key，避免高权限扩展读取已解锁的密钥。
           </p>
         </div>
+        {(pro || accounts.length > 1) && (
+          <div className="row between">
+            <select
+              className="wk-input fill"
+              aria-label="密钥配置"
+              disabled={busy}
+              value={entry.id}
+              onChange={(e) => switchTo(accounts.find((v) => v.id === e.target.value)!)}
+            >
+              {accounts.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+              {!accounts.some((a) => a.id === entry.id) && <option value={entry.id}>新配置</option>}
+            </select>
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() =>
+                switchTo({ ...basic, id: crypto.randomUUID(), name: '配置 ' + (accounts.length + 1) })
+              }
+            >
+              新增配置
+            </button>
+          </div>
+        )}
         {!unlock && (
           <>
             <label className="inputLabel">
@@ -184,6 +252,68 @@ export default function Keys({
             <span className="muted">口令仅用于本机加密，不会保存。每次重新打开都需要解锁。</span>
           </label>
         )}
+        <details className="wk-record" key={entry.id} open={!accounts.some((a) => a.id === entry.id)}>
+          <summary>连接与安全设置 {entry.minutes ? '· ' + entry.minutes + ' 分钟后锁定' : ''}</summary>
+          <div className="wk-stack">
+            <small className="muted">
+              本机网络出口 → api.openai.com。Vercel 提供页面，无请求中转。配置名称和 ID 明文保存在本机。
+            </small>
+            {pro &&
+              (['name', 'organization', 'project'] as const).map((k, i) => (
+                <label key={k} className="inputLabel">
+                  {['配置名称', 'Organization ID（可选）', 'Project ID（可选）'][i]}
+                  <input
+                    disabled={busy}
+                    type="text"
+                    value={entry[k]}
+                    maxLength={128}
+                    onChange={(e) => select({ ...entry, [k]: e.target.value.trim() })}
+                  />
+                </label>
+              ))}
+            <label className="inputLabel">
+              空闲自动锁定
+              <select
+                className="wk-input"
+                value={entry.minutes}
+                onChange={(e) => select({ ...entry, minutes: +e.target.value })}
+              >
+                {[0, 5, 15, 30, 60].map((n) => (
+                  <option key={n} value={n}>
+                    {n ? n + ' 分钟' : '关闭'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <small className="muted">
+              锁定会清除本页队列、对话和未保存草稿，中止等待并通知其他标签页。已提交的任务仍可能计费。
+            </small>
+            {entry.id !== 'main' && (
+              <button
+                type="button"
+                className="link danger"
+                onClick={() => {
+                  if (!confirm('删除这组密钥、配置和对应的生成设置？')) return
+                  prefs.set(VAULT)
+                  prefs.set(settingsSlot(storageKeys.settings, entry.id))
+                  writeLocal(
+                    'profiles',
+                    accounts.filter((p) => p.id !== entry.id),
+                  )
+                  if (profile.id === entry.id) {
+                    storeProfile(accounts[0])
+                    apply('', '已删除配置', accounts[0])
+                  } else switchTo(profile)
+                }}
+              >
+                删除配置
+              </button>
+            )}
+            <button type="button" className="link danger" disabled={busy} onClick={clearAll}>
+              清除本站所有本地数据
+            </button>
+          </div>
+        </details>
         {error && (
           <div className="bad" role="alert">
             {error}
@@ -225,7 +355,7 @@ export default function Keys({
               换一个 Key
             </button>
           )}
-          {active && saved && (
+          {active && (
             <button className="link" type="button" disabled={busy} onClick={() => apply('', '密钥已锁定')}>
               立即锁定
             </button>
@@ -244,7 +374,8 @@ export default function Keys({
                   setError('删除失败，请检查浏览器存储权限。')
                   return
                 }
-                apply('', '已清除本机和本页的密钥')
+                if (profile.id === entry.id) apply('', '已清除本机和本页的密钥')
+                else switchTo(profile)
               }}
             >
               {forget ? '确认清除本机密钥' : '清除密钥'}

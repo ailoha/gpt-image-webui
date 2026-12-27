@@ -7,7 +7,7 @@
 1. 在 [Credit grants](https://platform.openai.com/settings/organization/billing/credit-grants) 确认到账金额、到期日和当前组织。切换到同一组织的专用项目，在 [API Keys](https://platform.openai.com/api-keys) 创建个人项目 Key。不要使用组织管理员 Key。
 2. 在工作台打开「API Key 设置」，手动粘贴 Key，首次可选「仅本次使用」。「检测连接」只读取模型列表，不生成图片，也无法验证剩余额度。
 3. 先用 **Flare、1024 × 1024、低画质、1 张、PNG、关闭预览** 试构图。用清晰的描述限定主体、位置与光线。比如“正方形海报，一只蓝色搪瓷杯放在窗台左下角，斜射的晨光在白墙上留下树影，右上方留白，不出现文字。”
-4. 满意后可点「继续编辑」，把成图设为新参考并重写提示词。点「复用参数」则会恢复原提示词和设置，清空参考图与标注。重要作品及时下载。在 [Usage](https://platform.openai.com/usage) 按项目和日期核对用量。
+4. 满意后可点「继续编辑」，把成图设为新参考并重写提示词。点「复用参数」可恢复提示词、设置及可用的参考图与图层。重要作品及时下载。在 [Usage](https://platform.openai.com/usage) 按项目和日期核对用量。更多操作见[普通与高级模式指南](workflows.md)。
 
 [官方订阅额度指南](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)明确覆盖 Images API 生图与编辑。Pro 100 每个完整月度账期对应 100 美元，首次按账期剩余时间折算。符合条件且权益仍有效时，续费自动发放，当期未用金额到期失效。**赠送额度用完后会接着使用已购余额**。如果只想用赠额，请同时检查自动充值和项目消费限制。用量报表显示的 API 费用与实际现金扣款可能不同，详见[订阅权益说明](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions)。
 
@@ -40,16 +40,17 @@
   "quality": "high",
   "complexity": "high",
   "background": "auto",
+  "moderation": "auto",
   "output_format": "png",
   "n": 1
 }
 ```
 
-普通响应的 `data[].b64_json` 是 Base64 编码的图片，本网站解码后预览和下载。GPT Image 无需指定旧版 `response_format`，风格直接写进提示词。网站沿用默认内容安全检查。
+普通响应的 `data[].b64_json` 是 Base64 编码的图片，本网站解码后预览和下载。GPT Image 无需指定旧版 `response_format`，风格直接写进提示词。内容审核默认 `moderation=auto`。高级模式可选 `low`，同样受平台政策约束。可生成匿名编号或手动填写 `safety_identifier`，请勿填入真实身份或密钥。
 
 ### 有参考图时自动切换为编辑
 
-调用 [`POST /v1/images/edits`](https://developers.openai.com/api/reference/resources/images/methods/edit)，使用 `multipart/form-data`。每张图片按顺序放入同名的 `image[]` 字段，可附加一个 `markup` 文件。举例说明各字段的含义。
+调用 [`POST /v1/images/edits`](https://developers.openai.com/api/reference/resources/images/methods/edit)。普通本地文件使用 `multipart/form-data`，每张图片按顺序放入同名的 `image[]` 字段，可附加 `markup` 或 `mask` 二选一。下面以标注为例。
 
 | 字段 | 示例 |
 | --- | --- |
@@ -62,9 +63,13 @@
 
 可以点「参考图」选文件，或直接拖入、粘贴图片。添加参考图后，点「标注首图」画圈，完成后点「应用标注」。
 
-**输入限制**　最多 16 张 PNG、JPEG 或 WebP，每张小于 50 MB。图片多时还会受总请求大小、浏览器内存及网络限制。本网站直接上传所选原始文件，敏感照片请先自行移除不希望发送的元数据。参见[文件上传参数](https://developers.openai.com/api/reference/python/resources/images/methods/edit)。
+**输入限制**　最多 16 张 PNG、JPEG 或 WebP，每张小于 50 MB。图片多时还会受总请求大小、浏览器内存及网络限制。默认发送原文件，敏感照片请先在参考图管理中选择移除元数据并检查结果。参见[文件上传参数](https://developers.openai.com/api/reference/python/resources/images/methods/edit)。
 
 **标注限制**　标注只叠加于第一张图，后续图片用作参考。按图像方向校正后，首图与标注层宽高须完全一致，各自最多 16,777,216 像素。标注层应保留透明像素，本网站要求小于 50 MB。建议用细线圈出目标，在提示词里写明改什么、保留什么。标注仅引导模型，圈外细节也可能变化。参见[标注编辑示例](https://developers.openai.com/api/docs/guides/image-prompting?model=gpt-image-2.6#guide-an-edit-with-markup)。
+
+**局部重绘**　在高级模式给首图绘制或导入 `mask`，使用同尺寸、小于 4 MB 的透明 PNG，完全透明处表示选区。GIF 不支持遮罩。模型可能修改选区外的细节。使用「严格保留未选区域」时，网站在本地用原图与遮罩合成最终 PNG，此时下载的是合成结果。
+
+**混合引用与续编**　含网址、Base64 数据网址、文件 ID 或需要云端保存的编辑走 JSON。图片放入 `images` 数组，每项为 `image_url` 或 `file_id`，云端续编改用 `previous_request_id`。首次 JSON 编辑默认发送 `store=false`。可在高级设置中主动允许保存。支持 `encrypted_edit_state` 的项目还能配对原图续编。详见[官方多轮编辑说明](https://developers.openai.com/api/docs/guides/image-generation#stable-multi-turn-edits)和[本站操作指南](workflows.md#继续编辑同一张图)。
 
 ### 分辨率选择
 
@@ -72,8 +77,8 @@ Flare 和 Sunburst 均可指定静态图的输出尺寸。创作台的「分辨�
 
 1. 在「画面比例」旁点「4K 横版」或「4K 竖版」，分别请求 `3840x2160` 或 `2160x3840`。生图和参考图编辑都支持。
 2. 如需保持特定画幅，选好比例后点分辨率旁的「最高」。切换预设比例会保留档位并重新计算尺寸。选「自动」交给模型决定比例和尺寸。
-3. 如需指定像素值，从「分辨率」选择「自定义宽高」。支持交换宽高。如果数值不符合限制，页面会提示原因并禁止提交。注意 1080 不能被 16 整除，如需严格的 16∶9，可选 2048 × 1152 或 2560 × 1440。
-4. 生成后核对图下或作品详情里的实际尺寸。若返回的位图尺寸与指定值不同，页面会并列显示两者。网站直接下载返回的位图，不在本地放大。
+3. 如需指定像素值，从「分辨率」选择「自定义宽高」。支持交换宽高、锁定比例、修正和收藏。首图可用时还能匹配尺寸或跟随比例。如果数值不符合限制，页面会提示原因并禁止提交。注意 1080 不能被 16 整除，如需严格的 16∶9，可选 2048 × 1152 或 2560 × 1440。
+4. 生成后核对图下或作品详情里的实际尺寸。若返回的位图尺寸与指定值不同，页面会并列显示两者。默认不在本地放大。严格保留选区外像素、手动裁切或导出副本会在本机处理。
 
 下面是网站预设的横版和方图尺寸，竖版将宽高互换。各档位名称仅用于选择像素尺寸，发给 API 的是明确的宽高值。
 
@@ -96,12 +101,12 @@ Flare 和 Sunburst 均可指定静态图的输出尺寸。创作台的「分辨�
 | 静态尺寸 `size` | `auto` 或 `宽x高`。两边均为 16 的倍数且不超过 3840 像素，宽高比在 1∶3 至 3∶1 之间，总像素数 655,360–8,294,400。常用横版 `1536x1024`、竖版 `1024x1536`、宽屏 `1536x864` |
 | 背景 `background` | `auto`、`opaque` 或 `transparent`。抠图优先 PNG、WebP，同时在提示词中要求透明并检查边缘。JPEG 与 GIF 在本站禁用透明背景 |
 | 压缩 `output_compression` | 仅 JPEG、WebP 可用，整数 0–100。本网站初始值 95，API 省略时默认为 100。压缩控制文件编码，渲染细节由 `quality` 控制 |
-| SVG | 分辨率设置用于参考位图，最终 SVG 是矢量图。适合图标、标志等可缩放图形。限 1 张，关闭流式、预览和压缩。编辑输入仍限上述三种位图。本网站会清理外部引用、样式和活动内容，下载结果可能与原始 XML 有差异 |
-| 动画 GIF | 单独设置帧分辨率，默认自动，不套用静态图最高档。`frame_count` 为 2–16 帧，本网站按指南将 `frame_duration_ms` 限定为 20–2000 毫秒、10 毫秒的整数倍。默认 9 帧 × 200 毫秒，循环时长 1.8 秒。关闭流式、预览和压缩。可试 `auto` 或 `512x512`，超出总像素预算时减少帧数、尺寸或张数 |
+| SVG | 分辨率设置用于参考位图，最终 SVG 是矢量图。适合图标、标志等可缩放图形。限 1 张，关闭流式、预览和压缩。编辑输入仍限上述三种位图。本网站会清理外部引用、样式和活动内容，默认下载清理后的版本。高级查看器可经风险确认后另存原始 SVG |
+| 动画 GIF | 单独设置帧分辨率，默认自动，不套用静态图最高档。`frame_count` 为 2–16 帧，`frame_duration_ms` 可填 20–2000 毫秒的整数，发送时四舍五入至 10 毫秒的整数倍。默认 9 帧 × 200 毫秒，循环时长 1.8 秒。关闭流式、预览和压缩。可试 `auto` 或 `512x512`，超出总像素预算时减少帧数、尺寸或张数 |
 
-**SVG 与 GIF 需要项目相应权限。** 通用接口说明推荐透明背景使用 PNG 或 WebP，[2.6 专页的 SVG 示例](https://developers.openai.com/api/docs/guides/image-prompting?model=gpt-image-2.6#generate-svg-output)另明确支持透明 SVG，因此本网站也保留这个组合。若项目开启了 SVG 编写模型选择，API 要求指定 `svg.model`。在工作台的「高级设置」选择 SVG 后，可填写项目支持的 SVG 编写模型 ID，生成使用 `svg.model`，编辑使用 `svg[model]`。未开启该权限请留空。GIF 使用单独的帧尺寸和总像素限制，详见[输出格式说明](https://developers.openai.com/api/docs/guides/image-generation#generate-animated-gif-output)。
+**SVG 与 GIF 需要项目相应权限。** 通用接口说明推荐透明背景使用 PNG 或 WebP，[2.6 专页的 SVG 示例](https://developers.openai.com/api/docs/guides/image-prompting?model=gpt-image-2.6#generate-svg-output)另明确支持透明 SVG，因此本网站也保留这个组合。若项目开启了 SVG 编写模型选择，API 要求指定 `svg.model`。选择 SVG 后，可填写项目支持的 SVG 编写模型 ID，生成使用 `svg.model`，编辑使用 `svg[model]`。高级模式还可选择编写模型支持的推理强度，使用 `svg.reasoning.effort` 或 `svg[reasoning][effort]`。未开启该权限请留空。GIF 使用单独的帧尺寸和总像素限制，详见[输出格式说明](https://developers.openai.com/api/docs/guides/image-generation#generate-animated-gif-output)。
 
-**流式预览**　本网站仅在单张 PNG、JPEG 或 WebP 且选择 1–3 张预览时发送 `stream=true` 和 `partial_images`。选择 0 则使用普通 JSON 响应。服务器通过 SSE 发送事件，生成与编辑分别使用 `image_generation` 和 `image_edit` 前缀。以 `.partial_image` 更新预览，收到 `.completed` 后才保存成图。成图可能提前到达，预览数量会少于请求值。取消会中止浏览器等待，已经发生的 API 用量仍可能计费。
+**流式预览**　单张 PNG、JPEG 或 WebP 选择 1–3 张预览时发送 `stream=true` 和 `partial_images`。普通模式关闭预览时使用普通响应。高级模式可单独选「流式传输」和 0 张预览，只收最终结果。对话和本地状态续编关闭流式。服务器通过 SSE 发送事件，生成与编辑分别使用 `image_generation` 和 `image_edit` 前缀。以 `.partial_image` 更新预览，收到 `.completed` 后才保存成图。成图可能提前到达，预览数量会少于请求值。取消会中止浏览器等待，已经发生的 API 用量仍可能计费。
 
 ## 怎么看费用
 
@@ -115,7 +120,7 @@ Flare 和 Sunburst 均可指定静态图的输出尺寸。创作台的「分辨�
 | 预计输出费用（美元） | 0.02472 | 0.04347 | 0.05268 | 0.09366 | 0.21072 |
 
 - **请求前**只估输出费用，按张数及请求的预览数计算，另计提示词和参考图输入。尺寸或画质为 `auto`、输出 GIF 或 SVG 时，本网站跳过预估。
-- **请求后**普通位图响应若提供完整、相互吻合的 `usage` 统计，可用计价公式 `(文本输入 × 5 + 图片输入 × 8 + 图片输出 × 30) / 1,000,000` 粗估整次请求。多张共享该批费用，不要逐张重复相加。流式、特殊格式或统计不完整时，本网站不据此推算总价。
+- **请求后**若普通位图或流式成图返回完整、相互吻合的 `usage` 统计，按文本输入、图片输入、图片输出分别计价。可确认缓存命中数量时分开计价。同一请求的多张图片共享一次费用。SVG 编写模型、对话主模型或用量不完整时不能据此推算全部费用，部分记录仅提供估值。
 - 请用[官方估算器](https://developers.openai.com/api/docs/guides/image-generation#calculating-costs)交叉比较，最终用量与余额分别查看 [Usage](https://platform.openai.com/usage) 和 [Credit grants](https://platform.openai.com/settings/organization/billing/credit-grants)。本网站不读取账单。
 
 ## 浏览器本地保存和风险
@@ -123,9 +128,9 @@ Flare 和 Sunburst 均可指定静态图的输出尺寸。创作台的「分辨�
 [OpenAI 密钥安全指南](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)建议通过自有后端保管密钥，避免在浏览器中暴露长期 Key。**本网站采用个人手输 Key、静态网页直连 OpenAI 的方式，仅建议在可信设备、可信部署上自用。** Vercel 托管静态资源，应用没有转发请求的后端。生成时浏览器会向 OpenAI 发送 Key、提示词、参数和选中的图片。OpenAI 侧的数据处理遵循[平台数据控制](https://developers.openai.com/api/docs/guides/your-data)。
 
 - 默认 Key 只在本页内存中使用。勾选「在此浏览器加密保存 Key」后，设置至少 8 位独立解锁口令，建议使用密码管理器生成长口令。应用通过 Web Crypto 使用 PBKDF2-SHA256 和 AES-256-GCM，将密文、随机盐和初始化向量写入本机浏览器。应用不保存口令。刷新后需重新解锁，忘记口令可清除后重新输入 Key。
-- 「立即锁定」保留本机密文。「清除密钥」移除本页 Key 和本机密文。其他已解锁的标签页请单独关闭。若怀疑泄露，请立即到 [API Keys](https://platform.openai.com/api-keys) 撤销旧 Key 并查看用量。清除本机记录不会撤销平台密钥。
+- 「立即锁定」保留本机密文。「清除密钥」移除本页 Key 和本机密文。锁定会通知同源的其他标签页，并中止本页等待。已提交的请求仍可能产生费用。若怀疑泄露，请立即到 [API Keys](https://platform.openai.com/api-keys) 撤销旧 Key 并查看用量。清除本机记录不会撤销平台密钥。
 - 加密保护的是保存时的 Key。页面解锁后，恶意脚本、高权限扩展和能访问浏览器的人仍可能读取它。请限制项目权限与消费上限，按需轮换密钥，避免在聊天、截图、日志或代码中粘贴 Key。
-- 生成设置保存在 `localStorage`。作品库默认将新作品、提示词和对应参数写入 `IndexedDB`，不保存原始参考图与标注层。以上内容不受 Key 口令加密保护。取消勾选「在本机保存新作品及提示词」后，新作品只保留在本页，已有记录仍保留。存储按网站来源和浏览器配置隔离，不跨设备同步。清理站点数据、无痕会话结束或浏览器回收空间都可能造成丢失。
+- 生成设置、配置名称、项目 ID、用量记录、模板与可选草稿在本机明文存储。作品库默认把新作品、提示词和参数写入 `IndexedDB`，原始参考图、图层及加密编辑状态的持久化需另外开启。可关闭新作品保存，或为作品库和手动暂存的任务设置独立口令。导出的文件不加密。数据按网站来源和浏览器配置隔离，不跨设备同步。清理站点数据、无痕会话结束或浏览器回收空间都可能造成丢失。
 
 ## 常见问题
 
@@ -142,9 +147,6 @@ Flare 和 Sunburst 均可指定静态图的输出尺寸。创作台的「分辨�
 
 参考[错误代码](https://developers.openai.com/api/docs/guides/error-codes)、[速率与模型可用性](https://developers.openai.com/api/docs/guides/rate-limits)和[项目权限](https://developers.openai.com/api/docs/guides/rbac)。不要向他人提供含授权头的网络记录。
 
-## 尚未接入的 API 功能
+## 对话创作和批量创作
 
-- **遮罩 `mask`** 用首图同尺寸、小于 4 MB 的 PNG 标出区域，完全透明处提示模型进行修改。遮罩与 `markup` 互斥，GIF 不支持遮罩。本网站画笔发送的是独立标注层。
-- **通过 JSON 引用图片** 可使用 `images` 数组传图片 URL、Base64 数据 URL 或文件 ID。本网站采用本地文件表单上传，无需先创建云端文件。
-- **连续编辑状态**　[官方多轮编辑说明](https://developers.openai.com/api/docs/guides/image-generation#stable-multi-turn-edits)介绍了两种机制。已开放存储编辑的项目可使用 `previous_request_id` 续改。符合条件的 Sunburst JSON 首次编辑及后续续改默认保存，设置 `store=false` 可跳过该次保存，整组请求 ID 自首次保存起 30 天失效。零数据保留项目可使用与上一张原图配对的 `encrypted_edit_state`，限单张 PNG、JPEG 或 WebP，关闭流式和预览，并省略遮罩与标注。本网站不依赖这两种机制，再次编辑时重新提交图片。
-- **对话式调用**　[Responses API 的生图工具](https://developers.openai.com/api/docs/guides/tools-image-generation)适合交给主模型决定何时绘图，另涉及主模型用量。本网站直接调用 Images API，也未接入异步 Batch 任务。
+对话创作与 AI 助手直接调用 [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)，请求设置 `store=false`。对话使用 [image_generation 工具](https://developers.openai.com/api/docs/guides/tools-image-generation)，主模型另计用量。批量创作由本页逐项请求 Images API，按常规价格计费。未接入官方 Batch。详见[操作指南](workflows.md)。

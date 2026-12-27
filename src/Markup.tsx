@@ -1,19 +1,54 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { Brush, Check, Eraser, Undo2, X } from 'lucide-react'
+import {
+  Brush,
+  Check,
+  Eraser,
+  Undo2,
+  Redo2,
+  X,
+  ZoomIn,
+  ZoomOut,
+  Move,
+  PenLine,
+  MousePointer2,
+  RectangleHorizontal,
+  Circle,
+  Type,
+  Download,
+  Upload,
+} from 'lucide-react'
+import { png } from './imageFiles'
 import './markup.css'
 
 type Props = {
   image: File
   initial?: File
+  mask?: boolean
   onApply: (overlay?: File) => void
   onClose: () => void
 }
 
+const tools = [
+  ['pen', '画笔', PenLine],
+  ['erase', '橡皮擦', Eraser],
+  ['rect', '矩形', RectangleHorizontal],
+  ['oval', '椭圆', Circle],
+  ['arrow', '箭头', MousePointer2],
+  ['text', '文字', Type],
+  ['move', '平移', Move],
+] as const
+
+type Tool = (typeof tools)[number][0]
 type Stroke = {
+  tool: Tool
   color: string
   width: number
   path: Path2D
+  x: number
+  y: number
+  text: string
 }
+type Step = Stroke | 'clear' | 'invert' | 'all' | { image: HTMLImageElement }
 
 const inks = [
   ['红色', '#ff364c'],
@@ -21,12 +56,35 @@ const inks = [
   ['绿色', '#06c994'],
   ['蓝色', '#367aff'],
 ]
+const accent = inks[0][1]
 
-function paint(ctx: CanvasRenderingContext2D, stroke: Stroke) {
-  ctx.lineCap = ctx.lineJoin = 'round'
-  ctx.lineWidth = stroke.width
-  ctx.strokeStyle = stroke.color
-  ctx.stroke(stroke.path)
+function paint(ctx: CanvasRenderingContext2D, stroke: Step, mask: boolean) {
+  const { width, height } = ctx.canvas
+  ctx.save()
+  if (typeof stroke === 'string' || 'image' in stroke) {
+    if (stroke !== 'invert') ctx.clearRect(0, 0, width, height)
+    if (stroke === 'invert' || stroke === 'all' || (typeof stroke !== 'string' && mask)) {
+      ctx.fillStyle = accent
+      if (stroke === 'invert') ctx.globalCompositeOperation = 'xor'
+      ctx.fillRect(0, 0, width, height)
+    }
+    if (typeof stroke !== 'string') {
+      if (mask) ctx.globalCompositeOperation = 'destination-out'
+      ctx.drawImage(stroke.image, 0, 0)
+    }
+  } else {
+    if (stroke.tool === 'erase') ctx.globalCompositeOperation = 'destination-out'
+    ctx.lineCap = ctx.lineJoin = 'round'
+    ctx.lineWidth = stroke.width
+    ctx.strokeStyle = ctx.fillStyle = mask ? accent : stroke.color
+    if (stroke.tool === 'text') {
+      ctx.font = 'bold ' + stroke.width * 5 + 'px sans-serif'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(stroke.text, stroke.x, stroke.y)
+    } else if (mask && (stroke.tool === 'oval' || stroke.tool === 'rect')) ctx.fill(stroke.path)
+    else ctx.stroke(stroke.path)
+  }
+  ctx.restore()
 }
 
 function point(event: PointerEvent<HTMLCanvasElement>) {
@@ -39,30 +97,71 @@ function point(event: PointerEvent<HTMLCanvasElement>) {
   }
 }
 
-function hasTransparentPixel(ctx: CanvasRenderingContext2D) {
+// Test both for a transparent area and actual markings, even after erasure.
+function alphaRange(ctx: CanvasRenderingContext2D) {
   const { width, height } = ctx.canvas
-  // Read small strips so even a 16 MP drawing needs no second full canvas.
+  let max = 0,
+    min = 255
   for (let y = 0; y < height; y += 16) {
     const { data } = ctx.getImageData(0, y, width, Math.min(16, height - y))
-    for (let i = 3; i < data.length; i += 4) if (data[i] === 0) return true
+    for (let i = 3; i < data.length; i += 4) {
+      max = Math.max(max, data[i])
+      min = Math.min(min, data[i])
+    }
+    if (max === 255 && min === 0) break
   }
-  return false
+  return { min, max }
 }
 
-export default function Markup({ image, initial, onApply, onClose }: Props) {
+// Use two linear-time box filters for cross-browser feathering, including on
+// browsers without Canvas filter support. Keep solid regions fully selected.
+function featherAlpha(image: ImageData, radius: number) {
+  const { width, height, data } = image
+  const values = new Uint8ClampedArray(width * height)
+  for (let i = 0; i < values.length; i++) values[i] = data[i * 4 + 3]
+  const scratch = new Uint8ClampedArray(Math.max(width, height))
+  function blur(rows: number, count: number, start: number, step: number) {
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < count; i++) scratch[i] = values[j * start + i * step]
+      let sum = 0
+      const sample = (i: number) => scratch[Math.max(0, Math.min(count - 1, i))]
+      for (let i = -radius; i <= radius; i++) sum += sample(i)
+      for (let i = 0; i < count; i++) {
+        values[j * start + i * step] = sum / (2 * radius + 1)
+        sum += sample(i + radius + 1) - sample(i - radius)
+      }
+    }
+  }
+  blur(height, width, width, 1)
+  blur(width, height, 1, width)
+  for (let i = 0; i < values.length; i++) data[i * 4 + 3] = values[i]
+}
+
+export default function Markup({ image, initial, mask = false, onApply, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const photo = useRef<HTMLImageElement>(null)
   const layer = useRef<HTMLCanvasElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
   const seed = useRef<HTMLImageElement | null>(null)
-  const history = useRef<(Stroke | 'clear')[]>([])
+  const history = useRef<Step[]>([])
+  const redoStack = useRef<Step[]>([])
   const pen = useRef<{ id: number; x: number; y: number; stroke: Stroke } | null>(null)
-  const [color, setColor] = useState(inks[0][1])
-  const [size, setSize] = useState(4)
+  const [color, setColor] = useState(accent)
+  const [tool, setTool] = useState<Tool>('pen')
+  const [text, setText] = useState('')
+  const [size, setSize] = useState(mask ? 32 : 4)
+  const [opacity, setOpacity] = useState(55)
+  const [feather, setFeather] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [ready, setReady] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [hasInk, setHasInk] = useState(false)
   const [canUndo, setCanUndo] = useState(false)
+  const [canRedo, setCanRedo] = useState(false)
+  const title = mask ? '遮罩' : '标注'
+  const maxBytes = mask ? 4_000_000 : 50_000_000
 
   useEffect(() => {
     const modal = dialog.current!
@@ -80,23 +179,24 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
     setError('')
     setSaving(false)
     setCanUndo(false)
+    setCanRedo(false)
     setHasInk(false)
     history.current = []
+    redoStack.current = []
     seed.current = pen.current = null
 
     async function load() {
       img.src = baseURL
       await img.decode()
       if (!active) return
-      // The browser exposes the oriented intrinsic dimensions for EXIF photos.
       const { naturalWidth: w, naturalHeight: h } = img
       if (w * h > 16_777_216) {
-        setError('首张参考图超过 16,777,216 像素。请先缩小图片再标注。')
+        setError('首图超过 16,777,216 像素。请先在参考图管理中缩小图片。')
         return
       }
       canvas.width = w
       canvas.height = h
-      const ctx = canvas.getContext('2d')
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
       if (!ctx) throw new Error()
       ctx.fillRect(0, 0, 1, 1)
       if (!ctx.getImageData(0, 0, 1, 1).data[3]) throw new Error()
@@ -107,11 +207,11 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
         await overlay.decode()
         if (!active) return
         if (overlay.naturalWidth !== w || overlay.naturalHeight !== h) {
-          setError('已有标注与首图尺寸不一致，请重新选择参考图。')
+          setError('已有图层与首图尺寸不一致，请重新选择参考图。')
           return
         }
         seed.current = overlay
-        ctx.drawImage(overlay, 0, 0)
+        paint(ctx, { image: overlay }, mask)
         setHasInk(true)
       }
       setReady(true)
@@ -125,7 +225,7 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
       if (inkURL) URL.revokeObjectURL(inkURL)
       canvas.width = canvas.height = 0
     }
-  }, [image, initial])
+  }, [image, initial, mask])
 
   function redraw() {
     const canvas = layer.current!
@@ -133,75 +233,168 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     const steps = history.current
     const clearIndex = steps.lastIndexOf('clear')
-    if (seed.current && clearIndex === -1) ctx.drawImage(seed.current, 0, 0)
-    for (const step of steps.slice(clearIndex + 1)) if (step !== 'clear') paint(ctx, step)
+    if (seed.current && clearIndex === -1) paint(ctx, { image: seed.current }, mask)
+    for (const step of steps.slice(clearIndex + 1)) paint(ctx, step, mask)
     setCanUndo(steps.length > 0)
+    setCanRedo(!!redoStack.current.length)
     setHasInk(steps.length ? steps.at(-1) !== 'clear' : !!seed.current)
     setError('')
   }
-
-  function undo() {
-    if (!ready || saving || pen.current || !history.current.length) return
-    history.current.pop()
+  function record(step: Step) {
+    if (pen.current) return
+    redoStack.current = []
+    history.current.push(step)
+    redraw()
+  }
+  function undo(redo = false) {
+    if (!ready || saving || pen.current) return
+    const step = (redo ? redoStack : history).current.pop()
+    if (step) (redo ? history : redoStack).current.push(step)
     redraw()
   }
 
   function begin(event: PointerEvent<HTMLCanvasElement>) {
     if (!ready || saving || pen.current || event.button !== 0) return
+    if (tool === 'text' && !text.trim()) return setError('请先输入标注文字，再点选图片。')
     const canvas = event.currentTarget
     canvas.setPointerCapture(event.pointerId)
     const { x, y, scale } = point(event)
-    const stroke = { color, width: Math.max(1, size * scale), path: new Path2D() }
+    const stroke = { tool, color, text, x, y, width: Math.max(1, size * scale), path: new Path2D() }
+    if (tool === 'move') {
+      pen.current = {
+        id: event.pointerId,
+        x: event.clientX - offset.x,
+        y: event.clientY - offset.y,
+        stroke,
+      }
+      return
+    }
     stroke.path.moveTo(x, y)
     stroke.path.lineTo(x + 0.001, y)
     pen.current = { id: event.pointerId, x, y, stroke }
     history.current.push(stroke)
-    paint(canvas.getContext('2d')!, stroke)
+    redoStack.current = []
+    paint(canvas.getContext('2d')!, stroke, mask)
     setError('')
     setCanUndo(true)
+    setCanRedo(false)
     setHasInk(true)
   }
 
   function move(event: PointerEvent<HTMLCanvasElement>) {
     const active = pen.current
     if (!active || active.id !== event.pointerId) return
+    const { stroke } = active
+    if (stroke.tool === 'text') return
+    if (stroke.tool === 'move') {
+      const rect = event.currentTarget.getBoundingClientRect()
+      const cap = (v: number, n: number) => Math.max(-n / 2, Math.min(n / 2, v))
+      setOffset({
+        x: cap(event.clientX - active.x, rect.width),
+        y: cap(event.clientY - active.y, rect.height),
+      })
+      return
+    }
     const { x, y } = point(event)
     const path = new Path2D()
-    path.moveTo(active.x, active.y)
-    path.lineTo(x, y)
-    paint(event.currentTarget.getContext('2d')!, { ...active.stroke, path })
-    active.stroke.path.lineTo(x, y)
-    active.x = x
-    active.y = y
+    if (stroke.tool === 'pen' || stroke.tool === 'erase') {
+      path.moveTo(active.x, active.y)
+      path.lineTo(x, y)
+      paint(event.currentTarget.getContext('2d')!, { ...stroke, path }, mask)
+      stroke.path.lineTo(x, y)
+      active.x = x
+      active.y = y
+      return
+    }
+    const dx = x - stroke.x,
+      dy = y - stroke.y
+    if (stroke.tool === 'rect') path.rect(stroke.x, stroke.y, dx, dy)
+    else if (stroke.tool === 'oval')
+      path.ellipse(x - dx / 2, y - dy / 2, Math.abs(dx / 2), Math.abs(dy / 2), 0, 0, 2 * Math.PI)
+    else {
+      const angle = Math.atan2(dy, dx)
+      const head = Math.min(5 * stroke.width, Math.hypot(dx, dy) / 2)
+      path.moveTo(stroke.x, stroke.y)
+      path.lineTo(x, y)
+      for (const direction of [-0.52, 0.52]) {
+        path.moveTo(x, y)
+        path.lineTo(x - Math.cos(angle + direction) * head, y - Math.sin(angle + direction) * head)
+      }
+    }
+    stroke.path = path
+    redraw()
   }
 
   function end(event: PointerEvent<HTMLCanvasElement>) {
     if (event.pointerId === pen.current?.id) pen.current = null
   }
 
-  function apply() {
+  async function upload(file: File) {
+    if (file.type !== 'image/png' || file.size >= maxBytes)
+      return setError('请导入小于 ' + maxBytes / 1e6 + ' MB 的 PNG。')
+    const url = URL.createObjectURL(file)
+    setSaving(true)
+    try {
+      const img = new Image()
+      img.src = url
+      await img.decode()
+      const canvas = layer.current
+      if (!canvas) return
+      if (img.naturalWidth !== canvas.width || img.naturalHeight !== canvas.height)
+        return setError('请使用与首图同尺寸的 PNG 图层。')
+      record({ image: img })
+    } catch {
+      setError('无法读取此图片。')
+    } finally {
+      URL.revokeObjectURL(url)
+      setSaving(false)
+    }
+  }
+
+  async function apply(download = false) {
     const canvas = layer.current!
     if (pen.current || saving || !ready) return
     if (!hasInk) return onApply()
     setSaving(true)
-    const fail = () => {
-      setSaving(false)
-      setError('无法导出标注，请减少笔迹或缩小图片后重试。')
-    }
     try {
-      if (!hasTransparentPixel(canvas.getContext('2d')!)) {
-        setSaving(false)
-        setError('请留出部分透明区域，用线条圈出要修改的位置即可。')
-        return
+      const range = alphaRange(canvas.getContext('2d')!)
+      if (range.max === 0) {
+        if (initial && !download) return onApply()
+        return setError('请先画出需要编辑的位置。')
       }
-      canvas.toBlob((blob) => {
-        if (canvas !== layer.current) return
-        if (!blob || blob.size > 50_000_000) return fail()
-        setSaving(false)
-        onApply(new File([blob], 'markup.png', { type: 'image/png' }))
-      }, 'image/png')
+      if (!mask && range.min !== 0) return setError('请留出部分透明区域，用线条圈出要修改的位置即可。')
+      let output = canvas
+      if (mask) {
+        output = document.createElement('canvas')
+        output.width = canvas.width
+        output.height = canvas.height
+        const ctx = output.getContext('2d', { willReadFrequently: true })!
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.globalCompositeOperation = 'destination-out'
+        ctx.drawImage(canvas, 0, 0)
+        if (feather) {
+          const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
+          featherAlpha(pixels, feather)
+          ctx.putImageData(pixels, 0, 0)
+        }
+        if (alphaRange(ctx).min !== 0)
+          return setError('遮罩至少需要一处完全透明的选区。请扩大选区或减小羽化。')
+      }
+      const blob = await png(output)
+      if (canvas !== layer.current) return
+      if (blob.size >= maxBytes) return setError('图层过大。请简化笔迹或缩小首图。')
+      const file = new File([blob], mask ? 'mask.png' : 'markup.png', { type: 'image/png' })
+      if (download) {
+        const a = document.createElement('a')
+        a.download = file.name
+        a.href = URL.createObjectURL(file)
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+      } else onApply(file)
     } catch {
-      fail()
+      setError('无法导出图层，请缩小图片后重试。')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -216,29 +409,39 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
       }}
       onKeyDown={(event) => {
         event.stopPropagation()
+        if (event.target instanceof HTMLInputElement) return
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
           event.preventDefault()
-          undo()
+          undo(event.shiftKey)
         }
       }}
     >
       <header className="markup-head">
         <h2 id="markup-title">
           <Brush size={19} />
-          标注参考图
+          {mask ? '局部重绘' : '标注参考图'}
         </h2>
-        <button type="button" aria-label="关闭标注" onClick={onClose}>
+        <button type="button" aria-label={'关闭' + title} onClick={onClose}>
           <X size={20} />
         </button>
       </header>
-      <p className="markup-tip">在首图上圈出要修改的位置，再用提示词说明改动和需要保留的细节。</p>
+      <p className="markup-tip">
+        {mask
+          ? '涂抹要修改的区域。红色选区将导出为全透明像素，羽化在导出时生效。'
+          : '圈出要修改的位置，再用提示词说明改动和需要保留的细节。'}
+      </p>
       <div className="markup-stage">
         {!ready && !error && <span role="status">正在载入图片…</span>}
-        <div className="markup-sheet" hidden={!ready}>
+        <div
+          className="markup-sheet"
+          hidden={!ready}
+          style={{ transform: 'translate(' + offset.x + 'px,' + offset.y + 'px) scale(' + zoom + ')' }}
+        >
           <img ref={photo} alt="首张参考图" draggable={false} />
           <canvas
             ref={layer}
-            aria-label="在参考图上绘制标注"
+            style={{ opacity: mask ? opacity / 100 : 1, cursor: tool === 'move' ? 'grab' : 'crosshair' }}
+            aria-label={'在参考图上绘制' + title}
             onPointerDown={begin}
             onPointerMove={move}
             onPointerUp={end}
@@ -249,51 +452,177 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
         {!ready && error && <span role="alert">{error}</span>}
       </div>
       {ready && (
-        <div className="markup-tools">
-          <div className="markup-palette" role="group" aria-label="画笔颜色">
-            {inks.map(([label, value]) => (
+        <>
+          <fieldset disabled={saving} className="markup-controls">
+            <div className="markup-toolbar">
+              {tools
+                .filter(([id]) => !mask || !['arrow', 'text'].includes(id))
+                .map(([id, label, Icon]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={tool === id}
+                    onClick={() => setTool(id)}
+                  >
+                    <Icon />
+                  </button>
+                ))}
+              <span className="markup-gap" />
               <button
-                key={label}
                 type="button"
-                aria-label={label}
-                aria-pressed={color === value}
-                onClick={() => setColor(value)}
+                title="缩小"
+                aria-label="缩小画布"
+                disabled={zoom <= 0.25}
+                onClick={() => setZoom(Math.max(0.25, zoom / 1.5))}
               >
-                <span style={{ backgroundColor: value }} />
+                <ZoomOut />
               </button>
-            ))}
-          </div>
-          <label>
-            粗细
-            <input
-              type="range"
-              aria-label="画笔粗细"
-              min="1"
-              max="16"
-              value={size}
-              onChange={(event) => setSize(event.target.valueAsNumber)}
-            />
-          </label>
-          <div className="markup-history">
-            <button type="button" title="撤销 (⌘/Ctrl + Z)" disabled={!canUndo || saving} onClick={undo}>
-              <Undo2 size={16} />
-              撤销
-            </button>
-            <button
-              type="button"
-              disabled={!hasInk || saving}
-              onClick={() => {
-                if (!pen.current) {
-                  history.current.push('clear')
-                  redraw()
-                }
-              }}
-            >
-              <Eraser size={16} />
-              清空
-            </button>
-          </div>
-        </div>
+              <button
+                type="button"
+                title="放大"
+                aria-label="放大画布"
+                disabled={zoom >= 32}
+                onClick={() => setZoom(Math.min(32, zoom * 1.5))}
+              >
+                <ZoomIn />
+              </button>
+              <button
+                type="button"
+                title="适应窗口"
+                onClick={() => {
+                  setZoom(1)
+                  setOffset({ x: 0, y: 0 })
+                }}
+              >
+                适应
+              </button>
+              <button
+                type="button"
+                title="原始尺寸"
+                onClick={() => {
+                  setZoom(layer.current!.width / layer.current!.clientWidth)
+                  setOffset({ x: 0, y: 0 })
+                }}
+              >
+                1:1
+              </button>
+            </div>
+            {tool === 'text' && (
+              <input
+                type="text"
+                value={text}
+                placeholder="输入内容后点选位置"
+                maxLength={80}
+                onChange={(e) => setText(e.target.value)}
+              />
+            )}
+            <div className="markup-tools">
+              {!mask && (
+                <div className="markup-palette" role="group" aria-label="画笔颜色">
+                  {inks.map(([label, value]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-label={label}
+                      aria-pressed={color === value}
+                      onClick={() => setColor(value)}
+                    >
+                      <span style={{ backgroundColor: value }} />
+                    </button>
+                  ))}
+                </div>
+              )}
+              <label>
+                粗细
+                <input
+                  type="range"
+                  aria-label="画笔粗细"
+                  min="1"
+                  max={mask ? 128 : 48}
+                  value={size}
+                  onChange={(e) => setSize(+e.target.value)}
+                />
+              </label>
+              {mask && (
+                <>
+                  <label>
+                    显色
+                    <input
+                      type="range"
+                      aria-label="遮罩透明度"
+                      min="10"
+                      max="95"
+                      value={opacity}
+                      onChange={(e) => setOpacity(+e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    羽化 {feather}px
+                    <input
+                      type="range"
+                      aria-label="羽化"
+                      min="0"
+                      max="32"
+                      value={feather}
+                      onChange={(e) => setFeather(+e.target.value)}
+                    />
+                  </label>
+                </>
+              )}
+            </div>
+            <div className="markup-toolbar">
+              <input
+                hidden
+                ref={picker}
+                type="file"
+                accept="image/png"
+                aria-label={'导入' + title + ' PNG'}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file) void upload(file)
+                  e.target.value = ''
+                }}
+              />
+              <button type="button" onClick={() => picker.current?.click()}>
+                <Upload />
+                导入
+              </button>
+              <button type="button" disabled={!hasInk} onClick={() => void apply(true)}>
+                <Download />
+                导出
+              </button>
+              <span className="markup-gap" />
+              {mask && (
+                <>
+                  <button type="button" onClick={() => record('all')}>
+                    全选
+                  </button>
+                  <button type="button" onClick={() => record('invert')}>
+                    反选
+                  </button>
+                </>
+              )}
+              <button type="button" title="撤销 (⌘/Ctrl + Z)" disabled={!canUndo} onClick={() => undo()}>
+                <Undo2 />
+                撤销
+              </button>
+              <button
+                type="button"
+                title="重做 (⌘/Ctrl + Shift + Z)"
+                disabled={!canRedo}
+                onClick={() => undo(true)}
+              >
+                <Redo2 />
+                重做
+              </button>
+              <button type="button" disabled={!hasInk} onClick={() => record('clear')}>
+                清空
+              </button>
+            </div>
+          </fieldset>
+        </>
       )}
       {ready && error && (
         <p className="markup-error" role="alert">
@@ -308,10 +637,10 @@ export default function Markup({ image, initial, onApply, onClose }: Props) {
           type="button"
           className="markup-apply"
           disabled={!ready || saving || (!initial && !hasInk)}
-          onClick={apply}
+          onClick={() => void apply()}
         >
           <Check size={16} />
-          {saving ? '正在保存…' : initial && !hasInk ? '移除标注' : '应用标注'}
+          {saving ? '正在保存…' : (initial && !hasInk ? '移除' : '应用') + title}
         </button>
       </footer>
     </dialog>

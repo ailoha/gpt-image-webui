@@ -14,10 +14,18 @@
     "build": "tsc --noEmit && vite build",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "preview": "vite preview",
-    "test:browser": "node tests/browser.mjs"
+    "test:browser": "node tests/browser.mjs",
+    "test:editor": "node tests/editor.mjs",
+    "test:portfolio": "node tests/portfolio.mjs",
+    "test:conversation": "node tests/conversation.mjs",
+    "test:workspace": "node tests/workspace.mjs",
+    "test:ui": "npm run test:browser && npm run test:editor && npm run test:portfolio && npm run test:conversation && npm run test:workspace",
+    "check": "npm test && npm run build && npm run test:ui"
   },
   "dependencies": {
     "dompurify": "^3.5.2",
+    "fflate": "^0.8.4",
+    "gifuct-js": "^2.1.2",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -1,5 +1,15 @@
-import { galleryDatabase, projectName, storageKeys } from './storage'
-import type { Settings } from './api'
+import { projectName } from './storage'
+import { fullArtwork } from './gallery'
+export {
+  readGallery,
+  deleteGallery,
+  saveGallery,
+  clearGallery,
+  fullArtwork,
+  lockGallery,
+  galleryLocked,
+} from './gallery'
+import type { Settings, ApiMeta } from './api'
 import DOMPurify from 'dompurify'
 
 export const defaults: Settings = {
@@ -13,6 +23,11 @@ export const defaults: Settings = {
   svg_model: '',
   n: 1,
   partial_images: 0,
+  moderation: 'auto',
+  safety_identifier: '',
+  svg_effort: '',
+  stream: false,
+  store: false,
   frame_count: 9,
   frame_duration_ms: 200,
 }
@@ -59,6 +74,26 @@ export type Artwork = {
   edited: boolean
   starred: boolean
   batchCost?: number
+  batchId?: string
+  durationMs?: number
+  parentId?: string
+  title?: string
+  folder?: string
+  tags?: string[]
+  editState?: string
+  originProject?: string
+  strictMask?: boolean
+  rawSvg?: Blob
+  references?: (File | string)[]
+  images?: File[]
+  roles?: string[]
+  mask?: File
+  markup?: File
+  meta?: ApiMeta
+  thumb?: Blob
+  lazy?: boolean
+  actualSize?: string
+  bytes?: number
 }
 export const prefs = {
   get(name: string) {
@@ -78,49 +113,6 @@ export const prefs = {
     }
   },
 }
-export function restoreSettings(): Settings {
-  try {
-    const data = JSON.parse(prefs.get(storageKeys.settings) || '{}')
-    return Object.fromEntries(
-      Object.entries(defaults).map(([key, value]) => [
-        key,
-        typeof data[key] === typeof value ? data[key] : value,
-      ]),
-    ) as Settings
-  } catch {
-    return { ...defaults }
-  }
-}
-
-let connection: Promise<IDBDatabase> | undefined
-function db() {
-  return (connection ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(galleryDatabase, 1)
-    request.onupgradeneeded = () => request.result.createObjectStore('gallery', { keyPath: 'id' })
-    request.onerror = () => reject(request.error)
-    request.onsuccess = () => resolve(request.result)
-  }))
-}
-
-export async function readGallery(): Promise<Artwork[]> {
-  const connection = await db()
-  return new Promise((resolve, reject) => {
-    const request = connection.transaction('gallery').objectStore('gallery').getAll()
-    request.onerror = () => reject(request.error)
-    request.onsuccess = () => resolve((request.result as Artwork[]).sort((a, b) => b.created - a.created))
-  })
-}
-
-export async function updateGallery(operation: (store: IDBObjectStore) => void) {
-  const connection = await db()
-  return new Promise<void>((resolve, reject) => {
-    const tx = connection.transaction('gallery', 'readwrite')
-    tx.oncomplete = () => resolve()
-    tx.onabort = () => reject(tx.error)
-    operation(tx.objectStore('gallery'))
-  })
-}
-
 export async function staticImage(blob: Blob) {
   if (blob.type !== 'image/svg+xml') return blob
   // Use <img> only. Strip active content, network references and CSS from downloaded SVGs as well.
@@ -141,11 +133,23 @@ export async function staticImage(blob: Blob) {
   return new Blob([new XMLSerializer().serializeToString(root)], { type: blob.type })
 }
 
-export function download(item: Artwork) {
+export async function download(item: Artwork) {
+  try {
+    const full = await fullArtwork(item)
+    saveBlob(
+      full.blob,
+      (item.title || projectName + '-' + item.id.slice(0, 8)) + '.' + item.settings.output_format,
+    )
+  } catch {
+    alert('下载失败，请解锁作品库并重试。')
+  }
+}
+
+export function saveBlob(blob: Blob, name: string) {
   const a = document.createElement('a')
-  const url = URL.createObjectURL(item.blob)
+  const url = URL.createObjectURL(blob)
   a.href = url
-  a.download = projectName + '-' + item.id.slice(0, 8) + '.' + item.settings.output_format
+  a.download = name.replace(/[\\/:*?"<>|]/g, '_')
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 30000)
 }

@@ -1,6 +1,14 @@
 import { strict as assert } from 'node:assert'
 import test, { type TestContext } from 'node:test'
-import { checkKey, estimate, generate, validate, type Settings } from '../src/api.ts'
+import {
+  checkKey,
+  estimate,
+  generate,
+  validate,
+  validateReference,
+  RequestError,
+  type Settings,
+} from '../src/api.ts'
 
 const settings: Settings = {
   model: 'gpt-image-2.6-flare',
@@ -155,13 +163,15 @@ test('edits use multipart files in order with a separate markup layer and generi
   assert.equal(result.files[0].type, 'image/webp')
 })
 
-test('GIF and SVG omit incompatible fields and skip cost estimation', async (t) => {
+test('GIF and SVG omit incompatible fields, report usage and withhold incomplete SVG totals', async (t) => {
   const svg = btoa('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>')
   const seen = intercept(t, () => imageResult(seen.length === 1 ? gif : svg))
   for (const output_format of ['gif', 'svg'] as const) {
     const result = await generate({ ...input, settings: { ...settings, output_format, partial_images: 3 } })
     assert.equal(result.files[0].type, output_format === 'gif' ? 'image/gif' : 'image/svg+xml')
-    assert.equal(result.cost, undefined)
+    assert.equal(result.cost, output_format === 'gif' ? 0.024778 : undefined)
+    assert.equal(result.meta.imageCost, 0.024778)
+    assert.equal(result.meta.usage?.total_tokens, 835)
     const params = JSON.parse(String(seen.at(-1)?.init.body))
     for (const name of ['stream', 'partial_images', 'output_compression'])
       assert.equal(name in params, false)
@@ -210,7 +220,9 @@ for (const type of ['image_generation', 'image_edit']) {
         ['image/png'],
       )
       assert.equal(result.files[0].type, 'image/png')
-      assert.equal(result.cost, undefined)
+      assert.equal(result.cost, 0.024778)
+      assert.equal(result.meta.previews, 1)
+      assert.equal(result.meta.usage?.total_tokens, 835)
     },
   )
 }
@@ -305,4 +317,295 @@ test('Flare and Sunburst send maximum dimensions to generations and edits withou
     }
   }
   assert.equal(seen.length, 16)
+})
+
+test('mixed JSON references preserve order, do not fetch third-party URLs, and opt out of storage', async (t) => {
+  const seen = intercept(t, () => imageResult())
+  const refs = ['https://example.org/a.png', 'file-ABC123', linked, 'data:image/png;base64,' + png]
+  await generate({
+    ...input,
+    references: refs,
+    settings: { ...settings, moderation: 'low', safety_identifier: 'test-user-4' },
+  })
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].url, 'https://api.openai.com/v1/images/edits')
+  const data = JSON.parse(String(seen[0].init.body))
+  assert.deepEqual(data.images, [
+    { image_url: refs[0] },
+    { file_id: refs[1] },
+    { image_url: refs[3] },
+    { image_url: refs[3] },
+  ])
+  assert.equal(data.store, false)
+  assert.equal(data.moderation, 'low')
+  assert.equal(data.safety_identifier, 'test-user-4')
+  assert.ok(!JSON.stringify(data).includes(linked.name))
+})
+
+test('invalid references and private identifiers are rejected locally', async (t) => {
+  const seen = intercept(t, () => imageResult())
+  for (const value of [
+    'file-',
+    'file:///private',
+    'http://example.com',
+    'https://u:p@example.com',
+    'data:image/svg+xml;base64,' + png,
+    'data:image/jpeg;base64,' + png,
+    'data:image/png;base64,!!!',
+    'javascript:void(0)',
+  ]) {
+    assert.ok(validateReference(value))
+    await assert.rejects(generate({ ...input, references: [value] }))
+  }
+  for (const id of ['x'.repeat(129), 'sk-not-a-key', 'person@example.com']) {
+    await assert.rejects(generate({ ...input, settings: { ...settings, safety_identifier: id } }), /标识/)
+  }
+  assert.equal(seen.length, 0)
+})
+
+test('mask validates dimensions, multipart and JSON fields, conflicts and GIF limits', async (t) => {
+  let width = 1
+  const layer = new File([linked], 'local-layer.png', { type: 'image/png' })
+  Object.defineProperty(globalThis, 'createImageBitmap', {
+    configurable: true,
+    value: async (file: File) => ({ width: file === linked ? 1 : width, height: 1, close() {} }),
+  })
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'createImageBitmap')
+  })
+  const seen = intercept(t, () => imageResult())
+  const options = { ...input, images: [linked], mask: layer }
+  await generate(options)
+  const form = seen[0].init.body as FormData
+  assert.equal((form.get('mask') as File).name, 'mask.png')
+  assert.equal(form.has('markup'), false)
+  await generate({ ...options, references: [linked, 'file-2'] })
+  assert.deepEqual(JSON.parse(String(seen[1].init.body)).mask, {
+    image_url: 'data:image/png;base64,' + png,
+  })
+  await generate({ ...options, references: [linked, 'file-2'], mask: undefined, markup: layer })
+  assert.deepEqual(JSON.parse(String(seen[2].init.body)).markup, {
+    image_url: 'data:image/png;base64,' + png,
+  })
+  await assert.rejects(generate({ ...options, markup: linked }), /不能同时/)
+  await assert.rejects(generate({ ...options, settings: { ...settings, output_format: 'gif' } }), /GIF/)
+  await assert.rejects(generate({ ...options, images: [] }), /参考图/)
+  await assert.rejects(
+    generate({ ...options, mask: new File([new Uint8Array(4000000)], 'huge.png', { type: 'image/png' }) }),
+    /4 MB/,
+  )
+  width = 2
+  await assert.rejects(generate(options), /尺寸一致/)
+  assert.equal(seen.length, 3)
+})
+
+test('saved edits use same project headers, request IDs and explicit continuation without image uploads', async (t) => {
+  const seen = intercept(t, () =>
+    Response.json({ data: [{ b64_json: png }] }, { headers: { 'X-Request-ID': 'req_' + seen.length } }),
+  )
+  const options = {
+    ...input,
+    settings: { ...settings, store: true },
+    clientId: 'client-1',
+    organization: 'org-a',
+    project: 'proj_X',
+  }
+  const first = await generate({ ...options, images: [linked] })
+  assert.equal(first.meta.stored, true)
+  assert.equal(first.meta.requestId, 'req_1')
+  assert.equal(first.meta.clientId, 'client-1')
+  const headers = new Headers(seen[0].init.headers)
+  assert.equal(headers.get('OpenAI-Organization'), 'org-a')
+  assert.equal(headers.get('OpenAI-Project'), 'proj_X')
+  assert.equal(headers.get('X-Client-Request-Id'), 'client-1')
+  assert.deepEqual(JSON.parse(String(seen[0].init.body)).images, [
+    { image_url: 'data:image/png;base64,' + png },
+  ])
+  const next = await generate({
+    ...options,
+    clientId: 'client-2',
+    previous_request_id: first.meta.requestId,
+  })
+  assert.equal(next.meta.requestId, 'req_2')
+  const data = JSON.parse(String(seen[1].init.body))
+  assert.equal(seen[1].url, 'https://api.openai.com/v1/images/edits')
+  assert.equal(data.store, true)
+  assert.equal(data.previous_request_id, 'req_1')
+  assert.equal('images' in data, false)
+  await generate({ ...input, previous_request_id: 'req_2' })
+  assert.equal(JSON.parse(String(seen[2].init.body)).store, false)
+  await assert.rejects(generate({ ...options, images: [linked], previous_request_id: 'req_3' }))
+  await assert.rejects(generate({ ...options, project: 'bad\nproject' }))
+  assert.equal(seen.length, 3)
+})
+
+test('encrypted edit state is preserved and paired with the right image, with no inadvertent storage', async (t) => {
+  const state = 'Opaque_State+/=123'
+  const seen = intercept(t, () => Response.json({ data: [{ b64_json: png, encrypted_edit_state: state }] }))
+  const first = await generate(input)
+  assert.deepEqual(first.states, [state])
+  const options = {
+    ...input,
+    images: [new File(first.files, 'img.png', { type: 'image/png' })],
+    encrypted_edit_state: first.states[0],
+  }
+  await generate(options)
+  const form = seen[1].init.body as FormData
+  assert.equal(form.get('encrypted_edit_state'), state)
+  assert.equal(form.has('store'), false)
+  assert.equal(await (form.get('image[]') as File).text(), await linked.text())
+  await generate({ ...options, references: [options.images[0], 'file-2'] })
+  const json = JSON.parse(String(seen[2].init.body))
+  assert.equal(json.store, false)
+  assert.equal(json.encrypted_edit_state, state)
+  assert.equal(json.images[0].image_url, 'data:image/png;base64,' + png)
+  for (const changes of [
+    { stream: true },
+    { partial_images: 1 },
+    { output_format: 'svg' as const },
+    { n: 2 },
+    { store: true },
+  ]) {
+    await assert.rejects(generate({ ...options, settings: { ...settings, ...changes } }), /续编/)
+  }
+  for (const changes of [
+    { images: [] },
+    { images: [linked, linked, linked] },
+    { mask: linked },
+    { markup: linked },
+  ]) {
+    await assert.rejects(generate({ ...options, ...changes }), /续编/)
+  }
+  assert.equal(seen.length, 3)
+})
+
+test('batch salvages valid siblings, retains safe actual fields and does not multiply cost', async (t) => {
+  intercept(t, () =>
+    Response.json({
+      model: 'gpt-image-2.6-sunburst',
+      created: 123,
+      quality: 'high',
+      size: '1024x1024',
+      background: 'opaque',
+      output_format: 'png',
+      usage: { ...usage, raw: 'secret' },
+      data: [
+        { b64_json: png, encrypted_edit_state: 'first' },
+        { b64_json: 'bad', encrypted_edit_state: 'skip' },
+        { b64_json: png, encrypted_edit_state: 'last' },
+      ],
+    }),
+  )
+  const result = await generate({ ...input, settings: { ...settings, n: 4 } })
+  assert.equal(result.files.length, 2)
+  assert.deepEqual(result.states, ['first', 'last'])
+  assert.equal(result.failed, 2)
+  assert.equal(result.meta.model, 'gpt-image-2.6-sunburst')
+  assert.equal(result.meta.quality, 'high')
+  assert.equal(result.meta.created, 123)
+  assert.equal(result.meta.size, '1024x1024')
+  assert.equal(result.meta.background, 'opaque')
+  assert.equal(result.meta.output_format, 'png')
+  assert.equal(result.cost, 0.024778)
+  assert.equal(JSON.stringify(result.meta).includes('secret'), false)
+})
+
+test('stream with zero previews, fragmented indices, failed preview recovery, explicit non-stream', async (t) => {
+  const event = (name: string, extra: Record<string, unknown>) =>
+    'data: ' + JSON.stringify({ type: 'image_generation.' + name, ...extra }) + '\n\n'
+  const seen = intercept(t, () =>
+    seen.length === 3
+      ? imageResult()
+      : events(
+          (seen.length === 2
+            ? event('partial_image', { b64_json: 'bad' }) +
+              event('partial_image', { partial_image_index: 1, b64_json: png })
+            : '') + event('completed', { usage, b64_json: png }),
+        ),
+  )
+  const response = await generate({ ...input, settings: { ...settings, stream: true } })
+  const json = JSON.parse(String(seen[0].init.body))
+  assert.equal(json.stream, true)
+  assert.equal(json.partial_images, 0)
+  assert.equal(response.meta.previews, 0)
+  assert.equal(response.meta.usage?.total_tokens, 835)
+  const indices: number[] = []
+  await generate({
+    ...input,
+    settings: { ...settings, stream: true, partial_images: 3 },
+    onPreview: (_, index) => indices.push(index),
+  })
+  assert.deepEqual(indices, [1])
+  await generate({ ...input, settings: { ...settings, stream: false, partial_images: 3 } })
+  assert.equal(JSON.parse(String(seen[2].init.body)).stream, undefined)
+  assert.equal(estimate({ ...settings, stream: false, partial_images: 3 }), estimate(settings))
+})
+
+test('SVG author effort is separate from complexity and usage, GIF duration rounds to nearest 10ms', async (t) => {
+  const svg = btoa('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+  const seen = intercept(t, () =>
+    seen.length === 3
+      ? imageResult(gif)
+      : Response.json({
+          data: [{ b64_json: svg }],
+          usage,
+          svg_usage: {
+            model: 'author',
+            input_tokens: 10,
+            output_tokens: 20,
+            reasoning_tokens: 5,
+            total_tokens: 30,
+          },
+        }),
+  )
+  const opts = {
+    ...input,
+    settings: {
+      ...settings,
+      output_format: 'svg' as const,
+      svg_model: 'author',
+      svg_effort: 'high',
+      complexity: 'low' as const,
+    },
+  }
+  const answer = await generate(opts)
+  assert.equal(answer.cost, undefined)
+  assert.equal(answer.meta.svg_usage?.reasoning_tokens, 5)
+  assert.equal(answer.meta.svg_usage?.model, 'author')
+  assert.equal(answer.meta.imageCost, 0.024778)
+  const body = JSON.parse(String(seen[0].init.body))
+  assert.deepEqual(body.svg, { model: 'author', reasoning: { effort: 'high' } })
+  assert.equal(body.complexity, 'low')
+  await generate({ ...opts, images: [linked] })
+  assert.equal((seen[1].init.body as FormData).get('svg[reasoning][effort]'), 'high')
+  await generate({ ...input, settings: { ...settings, output_format: 'gif', frame_duration_ms: 237 } })
+  assert.equal(JSON.parse(String(seen[2].init.body)).frame_duration_ms, 240)
+  await assert.rejects(generate({ ...opts, settings: { ...opts.settings, svg_model: '' } }), /SVG/)
+})
+
+test('error details whitelist excludes arbitrary values while retaining IDs, status and moderation stage', async (t) => {
+  const seen = intercept(t, () =>
+    Response.json(
+      {
+        error: {
+          message: input.key,
+          code: seen.length === 1 ? 'moderation_blocked' : input.key,
+          param: seen.length === 1 ? 'prompt' : input.key,
+          moderation_details: { moderation_stage: 'output', categories: [input.key] },
+        },
+      },
+      { status: 400, headers: { 'x-request-id': 'req_test' } },
+    ),
+  )
+  for (let i = 0; i < 2; i++)
+    await assert.rejects(generate({ ...input, clientId: 'test-client' }), (e: RequestError) => {
+      assert.equal(e.status, 400)
+      assert.equal(e.code, i === 0 ? 'moderation_blocked' : undefined)
+      assert.equal(e.param, i === 0 ? 'prompt' : undefined)
+      assert.equal(e.stage, 'output')
+      assert.equal(e.requestId, 'req_test')
+      assert.equal(e.clientId, 'test-client')
+      assert.equal(JSON.stringify(e).includes(input.key), false)
+      return true
+    })
 })

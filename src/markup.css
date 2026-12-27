@@ -219,3 +219,45 @@ html[data-theme='dark'] .markup {
     justify-content: flex-end;
   }
 }
+.markup-controls {
+  border: none;
+  padding: 10px 0;
+}
+.markup-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.markup-toolbar button[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--mk-focus);
+}
+.markup-gap {
+  flex: 1;
+}
+.markup-sheet img {
+  max-height: clamp(120px, 100dvh - 385px, 600px);
+}
+.markup-controls input[type='text'] {
+  margin-top: 4px;
+}
+@media (max-width: 600px) {
+  .markup-sheet img {
+    max-height: max(135px, 100dvh - 442px);
+  }
+  .markup-toolbar button {
+    padding: 8px 6px;
+    font-size: 13px;
+    gap: 4px;
+  }
+  .markup-toolbar .markup-gap {
+    display: none;
+  }
+  .markup-tools {
+    padding: 6px 0;
+  }
+  .markup-toolbar {
+    justify-content: center;
+  }
+}
