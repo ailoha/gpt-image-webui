@@ -167,6 +167,17 @@ async function exercise(width, height) {
     assert.match(await page.title(), /^gpt-image-webui /)
     assert.equal(await page.locator('.brand strong').innerText(), 'gpt-image-webui')
     await prompt.waitFor()
+    if (!mobile) {
+      for (const viewportWidth of [320, 358, 375, 436, 621, 640, 741, 961, width]) {
+        await page.setViewportSize({ width: viewportWidth, height })
+        const fits = await page
+          .locator('.head')
+          .evaluate((header) =>
+            [header, ...header.children].every((el) => el.scrollWidth <= el.clientWidth + 1),
+          )
+        assert(fits, 'Header overflows at ' + viewportWidth + 'px')
+      }
+    }
     png = await page.evaluate(() => {
       const c = document.createElement('canvas')
       c.width = 640
