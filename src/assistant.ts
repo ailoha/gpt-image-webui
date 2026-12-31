@@ -119,9 +119,8 @@ export function chatImage(options: ChatOptions): Promise<Result> {
       model,
       store: false,
       max_tool_calls: 1,
-      instructions:
-        tr('根据用户最新要求调用一次图片生成工具，准确保留用户指定的文案与构图。') +
-        (includeLast ? tr('最后一张输入图是上一轮生成结果。') : ''),
+      // The server builds the instruction. Preserve the role of the last attachment in every locale.
+      instructions: includeLast ? 'image-with-previous' : 'image',
       input: [...input, await message(prompt.trim(), images)],
       tools: [tool],
       tool_choice: { type: 'image_generation' },

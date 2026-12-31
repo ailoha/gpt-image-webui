@@ -941,8 +941,6 @@
   "对话创作请使用单张并关闭流式传输。": "For chat, choose one image and turn streaming off.",
   "请选择对话操作。": "Choose a chat action.",
   "请先添加一张参考图或生成一张图片再编辑。": "Add a reference or generate an image before editing.",
-  "根据用户最新要求调用一次图片生成工具，准确保留用户指定的文案与构图。": "Use the image generation tool once for the latest request. Preserve the exact text and composition the user specifies. ",
-  "最后一张输入图是上一轮生成结果。": "The last input image is the previous result.",
   "对话未返回图片，请检查主模型的生图工具权限或调整指令。主模型可能已计费。": "No image returned. Check the main model's image tool access or adjust the instruction. Main model charges may apply.",
   "请填写提示词或添加参考图。": "Enter a prompt or add a reference.",
   "请使用小于 50 MB 的 PNG、JPEG 或 WebP 参考图。": "Use a PNG, JPEG or WebP reference under 50 MB.",

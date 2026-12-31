@@ -226,7 +226,7 @@ function responses(b, env, pub) {
   if (b.tools === undefined) {
     if (b.tool_choice !== undefined || b.max_tool_calls !== undefined || b.input.length !== 1) return false
     // Keep the assistant scoped to drafting a prompt, even when the request was built outside the UI.
-    b.instructions = '你是图片创作提示词助手。只输出图片提示词，不执行其他任务。' + b.instructions
+    b.instructions = 'Only draft image prompts. Follow the requested output language. ' + b.instructions
     b.max_output_tokens = 2048
     return true
   }
@@ -248,8 +248,11 @@ function responses(b, env, pub) {
     (t.input_image_mask !== undefined && !reference(t.input_image_mask, pub, false, true))
   )
     return false
+  const hasPrevious = b.instructions === 'image-with-previous'
+  if (hasPrevious && (!refs.length || t.action === 'generate' || t.input_image_mask)) return false
   b.instructions =
-    '仅调用一次图片生成工具，按最新的图片创作要求出图，保留用户指定的文案、构图和参考图关系。'
+    'Call the image generation tool once for the latest request. Preserve the exact wording, composition and reference relationships requested by the user. Reply in the language of the request.' +
+    (hasPrevious ? ' The last input image is the result of the previous turn.' : '')
   return true
 }
 

@@ -316,6 +316,7 @@ test('Responses is limited to the configured main models and a single image tool
     { tools: [{ type: 'web_search' }] },
     { model: 'another-model' },
     { max_tool_calls: 2 },
+    { instructions: 'image-with-previous' },
     { previous_response_id: 'resp_test' },
   ]) {
     assert.equal(

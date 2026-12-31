@@ -323,7 +323,12 @@ async function run(width) {
     await login(page)
     await click('访问与设置')
     await page.locator('dialog summary').first().click()
-    await click('清除本站所有本地数据')
+    // The mode button already exists under the dialog. Wait for the reload following
+    // the asynchronous IndexedDB deletion before inspecting the new page's storage.
+    await Promise.all([
+      page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame()),
+      click('清除本站所有本地数据'),
+    ])
     await b('普通模式').waitFor()
     assert.equal(
       await page.evaluate(

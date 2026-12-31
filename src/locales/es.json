@@ -941,8 +941,6 @@
   "对话创作请使用单张并关闭流式传输。": "Para el chat, elige una imagen y desactiva la transmisión.",
   "请选择对话操作。": "Elige una acción del chat.",
   "请先添加一张参考图或生成一张图片再编辑。": "Añade una referencia o genera una imagen antes de editar.",
-  "根据用户最新要求调用一次图片生成工具，准确保留用户指定的文案与构图。": "Usa la herramienta de imagen una vez para la última petición. Conserva exactamente el texto y la composición indicados. ",
-  "最后一张输入图是上一轮生成结果。": "La última imagen de entrada es el resultado anterior.",
   "对话未返回图片，请检查主模型的生图工具权限或调整指令。主模型可能已计费。": "No se recibió la imagen. Comprueba los permisos del modelo principal o ajusta la instrucción. Puede haber cargos del modelo.",
   "请填写提示词或添加参考图。": "Escribe un prompt o añade una referencia.",
   "请使用小于 50 MB 的 PNG、JPEG 或 WebP 参考图。": "Usa una referencia PNG, JPEG o WebP de menos de 50 MB.",

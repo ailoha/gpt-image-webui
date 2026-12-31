@@ -41,7 +41,7 @@ function Entry() {
   useLanguage()
   const [status, setStatus] = useState<Access>()
   const [busy, setBusy] = useState(false)
-  const [error, warn] = useState(denied ? tr('此 GitHub 账号未获许可，或授权已过期。') : '')
+  const [error, warn] = useState(denied ? '此 GitHub 账号未获许可，或授权已过期。' : '')
   const [visible, reveal] = useState(false)
   const [idle, setIdle] = useState(() => {
     try {
@@ -60,7 +60,7 @@ function Entry() {
       const data = await r.json()
       if (seq === pending.current) setStatus(data)
     } catch {
-      if (seq === pending.current) warn(tr('无法连接站点，请检查网络并重试。'))
+      if (seq === pending.current) warn('无法连接站点，请检查网络并重试。')
     }
   }
 
@@ -81,10 +81,10 @@ function Entry() {
       if (!r.ok) {
         warn(
           r.status === 429
-            ? tr('尝试次数过多，请稍后再试。')
+            ? '尝试次数过多，请稍后再试。'
             : r.status === 401
-              ? tr('访问密码不正确，请重试。')
-              : tr('登录失败，请刷新页面后重试。'),
+              ? '访问密码不正确，请重试。'
+              : '登录失败，请刷新页面后重试。',
         )
         return
       }
@@ -94,7 +94,7 @@ function Entry() {
       reveal(false)
       setStatus(data)
     } catch {
-      warn(tr('登录失败，请检查网络后再试。'))
+      warn('登录失败，请检查网络后再试。')
     } finally {
       setBusy(false)
     }
@@ -113,7 +113,7 @@ function Entry() {
         /* Optional. */
       }
     } catch {
-      warn(tr('尚未完成服务端退出。请联网后重新退出，或清除此网站的 Cookie。'))
+      warn('尚未完成服务端退出。请联网后重新退出，或清除此网站的 Cookie。')
     } finally {
       setBusy(false)
     }
@@ -123,7 +123,7 @@ function Entry() {
     const expire = () => {
       ++pending.current
       setStatus((s) => s && { ...s, authenticated: false })
-      warn(tr('登录已过期，请重新登录。'))
+      warn('登录已过期，请重新登录。')
     }
     const storage = (e: StorageEvent) => {
       if (e.key === eventKey + 'lock') {
@@ -259,7 +259,7 @@ function Entry() {
           )}
           {error && (
             <p role="alert" className="danger">
-              {error}
+              {tr(error)}
             </p>
           )}
         </div>

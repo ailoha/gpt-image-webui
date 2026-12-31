@@ -1,4 +1,4 @@
-import { tr } from './i18n.ts'
+import { language, tr } from './i18n.ts'
 import { useEffect, useRef, useState } from 'react'
 import { LogOut, ShieldCheck } from 'lucide-react'
 import { checkConnection } from './api'
@@ -20,7 +20,7 @@ export default function AccountSettings({
   clearAll,
   pending,
 }: SessionProps & { pending: boolean; close: () => void; clearAll: () => void }) {
-  const [report, show] = useState('')
+  const [report, show] = useState<string[] | string>('')
   const [busy, setBusy] = useState(false)
   const controller = useRef<AbortController | null>(null)
   const open = account.method === 'public'
@@ -32,11 +32,7 @@ export default function AccountSettings({
     show('')
     try {
       const models = await checkConnection(c.signal)
-      show(
-        models.length
-          ? tr('可见模型 · ') + models.map((m) => (m.endsWith('flare') ? 'Flare' : 'Sunburst')).join('、')
-          : tr('连接成功，未在列表中找到 GPT Image 2.6。'),
-      )
+      show(models.map((m) => (m.endsWith('flare') ? 'Flare' : 'Sunburst')))
     } catch (e) {
       if (!c.signal.aborted) show((e as Error).message)
     } finally {
@@ -74,7 +70,15 @@ export default function AccountSettings({
                 {busy ? tr('检测中…') : tr('检测连接')}
               </button>
             </div>
-            {report && <div role="status">{report}</div>}
+            {report && (
+              <div role="status">
+                {typeof report === 'string'
+                  ? report
+                  : report.length
+                    ? tr('可见模型 · ') + new Intl.ListFormat(language()).format(report)
+                    : tr('连接成功，未在列表中找到 GPT Image 2.6。')}
+              </div>
+            )}
             <small className="muted">{tr('检测只读取模型列表，无法验证生图权限或剩余额度。')}</small>
             <Select
               label={tr('空闲自动退出')}
