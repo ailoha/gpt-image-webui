@@ -303,39 +303,51 @@ export async function studio(req, env = process.env, send = fetch) {
   )
   if (blocked) return blocked
 
+  const call = provider(cfg, req.headers.get('x-client-request-id'), req.signal, send)
+  if (op === 'upload' || op === 'release') return transfer(req, cfg, s, op, call)
+  const input = await validated(req, env, cfg, op)
+  if (input instanceof Response) return input
+  return execute(op, input.body, call)
+}
+
+export function provider(cfg, clientId, signal, send) {
   const headers = new Headers({
     authorization: 'Bearer ' + cfg.key,
-    'x-client-request-id': redactId(req.headers.get('x-client-request-id')) || crypto.randomUUID(),
+    'x-client-request-id': redactId(clientId) || crypto.randomUUID(),
   })
   if (cfg.organization) headers.set('openai-organization', cfg.organization)
   if (cfg.project) headers.set('openai-project', cfg.project)
-  const call = (path, body, method = body ? 'POST' : 'GET') => {
+  return (path, body, method = body ? 'POST' : 'GET') => {
     const output = new Headers(headers)
     if (typeof body === 'string') output.set('content-type', 'application/json')
     return send(base + path, {
       headers: output,
       body,
       method,
-      signal: req.signal,
+      signal,
       redirect: 'error',
       cache: 'no-store',
       credentials: 'omit',
     })
   }
-  if (op === 'upload' || op === 'release') return transfer(req, cfg, s, op, call)
-  let body
+}
+
+export async function validated(req, env, cfg, op, background = false) {
+  let body, raw
   if (op !== 'models') {
     const mime = req.headers.get('content-type') || ''
     try {
-      const raw = await bounded(req, 4_370_000)
+      raw = await bounded(req, 4_370_000)
       if (op === 'edit' && /^multipart\/form-data;/i.test(mime)) body = await formEdit(req, raw, cfg.pub)
       else {
         if (mime.split(';')[0] !== 'application/json') return fail('bad_input', 415)
         const b = JSON.parse(raw.toString())
         if (!(op === 'chat' ? responses(b, env, cfg.pub) : imageRequest(b, op === 'edit', cfg.pub)))
           return fail(cfg.pub ? 'public_restriction' : 'bad_input', 400)
+        if (background && (b.stream || (op === 'chat' && !b.tools))) return fail('bad_input', 400)
         body = JSON.stringify(b)
       }
+      if (background && body instanceof FormData && body.has('stream')) return fail('bad_input', 400)
     } catch (e) {
       return fail(
         e instanceof RangeError ? 'request_too_large' : cfg.pub ? 'public_restriction' : 'bad_input',
@@ -343,6 +355,10 @@ export async function studio(req, env = process.env, send = fetch) {
       )
     }
   }
+  return { body, raw }
+}
+
+export async function execute(op, body, call) {
   const path = {
     generate: 'images/generations',
     edit: 'images/edits',

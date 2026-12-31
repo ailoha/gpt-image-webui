@@ -94,6 +94,7 @@ export function config(req, env = process.env) {
   const local = !env.VERCEL && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)
   return {
     enabled,
+    background: env.BACKGROUND_JOBS === 'true' && !!(env.BLOB_READ_WRITE_TOKEN || env.BLOB_STORE_ID),
     setupIssue,
     ready,
     pub,
@@ -159,7 +160,13 @@ function describe(cfg, s) {
     github: cfg.enabled && cfg.github,
     ...(cfg.enabled && cfg.github && { githubOrigin: cfg.callbackOrigin }),
     authenticated: !!s,
-    ...(s && { method: s.method, expires: s.exp, scope: cfg.scope, ready: cfg.ready }),
+    ...(s && {
+      method: s.method,
+      expires: s.exp,
+      scope: cfg.scope,
+      ready: cfg.ready,
+      ...(cfg.background && { background: true }),
+    }),
   }
 }
 

@@ -20,7 +20,9 @@ export function Series({
   draft,
   submit,
   close,
+  background,
 }: {
+  background: boolean
   draft: Draft
   submit: (v: Draft[]) => Promise<boolean>
   close: () => void
@@ -130,7 +132,9 @@ export function Series({
           </>
         )}
         <p className="muted">
-          {tr('由站点后端逐项请求 OpenAI，按标准价格计费。请保持页面打开，提交前会再次确认。')}
+          {background
+            ? tr('按标准价格逐项生成。请等所有任务都显示后台已接收后再离开。')
+            : tr('由站点后端逐项请求 OpenAI，按标准价格计费。请保持页面打开，提交前会再次确认。')}
         </p>
         {price && (
           <b>
@@ -277,7 +281,10 @@ export function Tasks({
               </button>
             )}
           </div>
-          <button className="link muted" onClick={() => q.setJobs((l) => l.filter(pending))}>
+          <button
+            className="link muted"
+            onClick={() => q.setJobs((l) => l.filter((j) => pending(j) || j.resumable))}
+          >
             {tr('清理已结束任务')}
           </button>
         </div>
@@ -286,7 +293,7 @@ export function Tasks({
           {tr(' 个未结束 · 预计输出费 ')}
           {asUsd(price.subtotal)}
           {price.unknown ? tr(' + 待定费用') : ''}
-          {tr('。暂停不影响已提交的请求，停止等待后仍可能计费。未暂存的队列与预览仅在本页保留。')}
+          {tr('。暂停只影响等待中的任务。停止等待仍可能计费，已接收的后台任务可在返回后取回。')}
         </p>
         <details className="wk-record">
           <summary>{tr('暂存与恢复')}</summary>
@@ -331,7 +338,10 @@ export function Tasks({
             <div key={j.id} className="wk-record">
               <div className="row between wrap">
                 <b>
-                  {tr(j.state)} · {shortModel(s.model)} / {s.quality} / {s.size} × {s.n}{' '}
+                  {j.background && j.state === '执行中' && j.remote === 'accepted'
+                    ? tr('后台生成')
+                    : tr(j.state)}{' '}
+                  · {shortModel(s.model)} / {s.quality} / {s.size} × {s.n}{' '}
                   {cost != null ? tr(' · 预计输出 ') + asUsd(cost) : ''}
                 </b>
                 <div className="row">
@@ -355,7 +365,11 @@ export function Tasks({
                       </button>
                     </>
                   )}
-                  {j.state === '失败' || j.state === '已停止' ? (
+                  {j.resumable ? (
+                    <button className="secondary" onClick={() => void q.recover(j.id)}>
+                      {tr('查询原任务')}
+                    </button>
+                  ) : !j.restored && (j.state === '失败' || j.state === '已停止') ? (
                     <button className="secondary" onClick={() => retry(j)}>
                       {tr('重试')}
                     </button>

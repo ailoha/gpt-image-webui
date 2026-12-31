@@ -211,6 +211,27 @@ try {
           },
         ])
         await t.setGalleryPassword('demo-portable-pass')
+        // Legacy vaults stored ciphertext in a Blob. The reader must accept
+        // both the old records and the new WebKit-compatible binary records.
+        await new Promise((resolve, reject) => {
+          const req = indexedDB.open('gpt-image-webui')
+          req.onsuccess = () => {
+            const db = req.result
+            const tx = db.transaction(['gallery', 'gallery-files'], 'readwrite')
+            for (const name of ['gallery', 'gallery-files']) {
+              const target = tx.objectStore(name)
+              const row = target.get('child')
+              row.onsuccess = () =>
+                target.put({ ...row.result, ciphertext: new Blob([row.result.ciphertext]) })
+            }
+            tx.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+            tx.onabort = () => reject(tx.error)
+          }
+          req.onerror = () => reject(req.error)
+        })
         t.lockGallery()
         const locked = await t.readGallery()
         let wrong = false,

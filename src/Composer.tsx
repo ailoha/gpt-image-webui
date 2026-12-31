@@ -74,6 +74,7 @@ type Props = {
   queued?: boolean
   chat?: boolean
   publicSite?: boolean
+  background?: boolean
 }
 export function Composer({
   draft,
@@ -91,8 +92,13 @@ export function Composer({
   queued = false,
   chat = false,
   publicSite = false,
+  background = false,
 }: Props) {
-  const { settings: s, prompt, images, mask } = draft
+  const { prompt, images, mask } = draft
+  const s = useMemo(
+    () => (background ? { ...draft.settings, stream: false, partial_images: 0 } : draft.settings),
+    [draft.settings, background],
+  )
   const refs = draft.references ?? images
   const encrypted = !!draft.encrypted_edit_state
   const firstSize = useDimensions(refs[0])
@@ -112,7 +118,7 @@ export function Composer({
   const { output_format: format } = s
   const gif = format === 'gif',
     svg = format === 'svg'
-  const noStream = gif || svg || s.n > 1 || chat || encrypted
+  const noStream = background || gif || svg || s.n > 1 || chat || encrypted
   const fieldError = useMemo(
     () => validate(s, 'x', refs, draft.markup, mask),
     [s, refs, draft.markup, mask, language()],
@@ -519,10 +525,12 @@ export function Composer({
                   ? tr('GIF 需要项目权限。建议自动尺寸，在提示词中描述运动和循环方式。')
                   : svg
                     ? tr('SVG 需要项目权限，每次限一张，矢量化另计费。推理档位取决于编写模型。')
-                    : chat || encrypted
-                      ? tr('此模式限单张，暂不使用流式预览。')
-                      : tr('单张静态图可选 1–3 张预览，每张约 $0.003。') +
-                        (pro ? tr('流式传输关闭预览时仅接收成图。') : '')}
+                    : background
+                      ? tr('后台生成只返回成图。如需流式预览，请在设置中关闭后台生成。')
+                      : chat || encrypted
+                        ? tr('此模式限单张，暂不使用流式预览。')
+                        : tr('单张静态图可选 1–3 张预览，每张约 $0.003。') +
+                          (pro ? tr('流式传输关闭预览时仅接收成图。') : '')}
               </p>
             </div>
           )}

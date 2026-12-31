@@ -26,7 +26,7 @@
 
 ## 实际发送的请求
 
-浏览器通过登录会话向同源的 `/api/studio` 提交请求。服务端检查操作和参数后访问 `https://api.openai.com`，在服务器内添加项目密钥。下方展示的是发往 OpenAI 的请求内容。
+浏览器通过登录会话向同源的 `/api/studio` 提交前台请求。[后台模式](../README.zh-CN.md#开启后台生成)使用 `/api/jobs` 接收任务、查询进度、取回结果和确认本机保存，由 Vercel 队列触发后台函数。服务端检查操作和参数后访问 `https://api.openai.com`，在服务器内添加项目密钥。下方展示的是发往 OpenAI 的请求内容。
 
 ### 文字生图
 
@@ -108,7 +108,7 @@ Flare 和 Sunburst 均可指定静态图的输出尺寸。创作台的「分辨�
 
 **SVG 与 GIF 需要项目相应权限。** 通用接口说明推荐透明背景使用 PNG 或 WebP，[2.6 专页的 SVG 示例](https://developers.openai.com/api/docs/guides/image-prompting?model=gpt-image-2.6#generate-svg-output)另明确支持透明 SVG，因此本网站也保留这个组合。若项目开启了 SVG 编写模型选择，API 要求指定 `svg.model`。选择 SVG 后，可填写项目支持的 SVG 编写模型 ID，生成使用 `svg.model`，编辑使用 `svg[model]`。高级模式还可选择编写模型支持的推理强度，使用 `svg.reasoning.effort` 或 `svg[reasoning][effort]`。未开启该权限请留空。GIF 使用单独的帧尺寸和总像素限制，详见[输出格式说明](https://developers.openai.com/api/docs/guides/image-generation#generate-animated-gif-output)。
 
-**流式预览**　单张 PNG、JPEG 或 WebP 选择 1–3 张预览时发送 `stream=true` 和 `partial_images`。普通模式关闭预览时使用普通响应。高级模式可单独选「流式传输」和 0 张预览，只收最终结果。对话和本地状态续编关闭流式。服务器通过 SSE 发送事件，生成与编辑分别使用 `image_generation` 和 `image_edit` 前缀。以 `.partial_image` 更新预览，收到 `.completed` 后才保存成图。成图可能提前到达，预览数量会少于请求值。取消会中止浏览器等待，已经发生的 API 用量仍可能计费。
+**流式预览**　先关闭「后台生成」。单张 PNG、JPEG 或 WebP 选择 1–3 张预览时发送 `stream=true` 和 `partial_images`。普通模式关闭预览时使用普通响应。高级模式可单独选「流式传输」和 0 张预览，只收最终结果。对话和本地状态续编关闭流式。服务器通过 SSE 发送事件，生成与编辑分别使用 `image_generation` 和 `image_edit` 前缀。以 `.partial_image` 更新预览，收到 `.completed` 后才保存成图。成图可能提前到达，预览数量会少于请求值。取消会中止浏览器等待，已经发生的 API 用量仍可能计费。
 
 ## 怎么看费用
 
@@ -127,7 +127,7 @@ Flare 和 Sunburst 均可指定静态图的输出尺寸。创作台的「分辨�
 
 ## 后端密钥与本机保存
 
-站点按 [OpenAI 密钥安全指南](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)在服务端保管项目密钥。浏览器只向本站发送登录信息和创作请求，GitHub 登录会跳转到 GitHub 授权。生图、参考图、编辑状态和结果经过部署服务器。应用不主动记录请求正文，不建立云端作品库。请留意服务商各自的数据处理与保存政策。
+站点按 [OpenAI 密钥安全指南](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)在服务端保管项目密钥。浏览器只向本站发送登录信息和创作请求，GitHub 登录会跳转到 GitHub 授权。生图、参考图、编辑状态和结果经过部署服务器。应用不主动记录请求正文，不建立云端作品库。后台模式会暂存输入与结果到私有 Blob，成功写入本机后清理结果，取回期限为提交后 24 小时。请留意服务商各自的数据处理与保存政策。
 
 - 私人站点可选择独立访问密码、限定 GitHub 数字用户 ID，或同时启用两者。授权会话在 12 小时后过期，可手动退出或开启空闲自动退出。若密钥泄露，请立即在 [API Keys](https://platform.openai.com/api-keys) 撤销并更新服务端环境变量，重新部署。旧部署也要检查。
 - 生成偏好、主题、语言、用量、模板和可选草稿按浏览器和域名保存。作品库默认使用 IndexedDB，参考图和连续编辑状态需单独启用保存。加密作品库可保护本机保存的作品与暂存任务，不能保护导出的备份或其他明文设置。

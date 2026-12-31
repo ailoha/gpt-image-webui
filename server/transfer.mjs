@@ -16,10 +16,10 @@ export async function transfer(req, cfg, user, op, call) {
     if (op === 'release') {
       const tokens = JSON.parse((await bounded(req, 16384)).toString())
       if (!Array.isArray(tokens) || !tokens.length || tokens.length > 17) return bad()
-      const items = tokens.map((v) => (typeof v === 'string' ? unpack(v, cfg, 'remove') : null))
-      if (items.some((x) => !x || x.id !== user.id || !valid(x.file))) return bad()
+      const items = removalIds(tokens, cfg, user)
+      if (!items) return bad()
       for (const x of items) {
-        const res = await call('files/' + x.file, undefined, 'DELETE')
+        const res = await call('files/' + x, undefined, 'DELETE')
         if (!res.ok && res.status !== 404) throw Error()
       }
       return json({ ok: true })
@@ -76,4 +76,11 @@ export async function transfer(req, cfg, user, op, call) {
   } catch {
     return fail('upload_failed', 502)
   }
+}
+
+export function removalIds(tokens, cfg, user) {
+  if (!Array.isArray(tokens) || tokens.length > 17 || !user.id) return
+  const items = tokens.map((v) => (typeof v === 'string' ? unpack(v, cfg, 'remove') : null))
+  if (items.some((x) => !x || x.id !== user.id || !valid(x.file))) return
+  return items.map((x) => x.file)
 }

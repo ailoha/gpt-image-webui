@@ -8,8 +8,8 @@ const files = 'gallery-files'
 const config = 'gallery-config'
 type State = { vault?: string; revision: number; epoch?: number }
 type Session = { vault: string; key: CryptoKey }
-type Encrypted = { id: string; ciphertext: Blob; iv: Uint8Array<ArrayBuffer> }
-type Stored<T> = T | Encrypted
+type Encrypted = { id: string; ciphertext: Blob | ArrayBuffer; iv: Uint8Array<ArrayBuffer> }
+type Stored<T> = T | { id: string; packed: ArrayBuffer } | Encrypted
 type Media = Pick<
   Artwork,
   'id' | 'blob' | 'rawSvg' | 'editState' | 'images' | 'references' | 'mask' | 'markup' | 'roles'
@@ -41,6 +41,10 @@ function db() {
       if (blocked) {
         req.result.close()
         return
+      }
+      req.result.onclose = () => {
+        // A suspended browser may lose its IndexedDB connection.
+        database = undefined
       }
       req.result.onversionchange = () => {
         req.result.close()
@@ -87,6 +91,7 @@ export async function unlockGallery(password: string) {
   const key = await importSecret(await unseal(vault, password))
   if (vault !== (await state()).vault || version !== sessionVersion) throw Error(tr('解锁操作已取消'))
   unlocked = { vault, key }
+  window.dispatchEvent(new Event('gallery-unlocked'))
 }
 
 // Binary attachments are prefixed with their descriptor list, keeping the image bytes out of JSON.
@@ -135,15 +140,17 @@ async function encode<T extends { id: string }>(
   key: CryptoKey | undefined,
   store: string,
 ): Promise<Stored<T>> {
-  if (!key) return data
-  const iv = crypto.getRandomValues(new Uint8Array(12))
+  // WebKit can reject native Blob/File objects in IndexedDB, notably in
+  // private sessions. Write binary records and keep reading the original schema.
   const bytes = await (await pack(data)).arrayBuffer()
+  if (!key) return { id: data.id, packed: bytes }
+  const iv = crypto.getRandomValues(new Uint8Array(12))
   const ciphertext = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: encoder.encode(store + data.id) },
     key,
     bytes,
   )
-  return { id: data.id, iv, ciphertext: new Blob([ciphertext]) }
+  return { id: data.id, iv, ciphertext }
 }
 async function decode<T extends { id: string }>(
   data: Stored<T>,
@@ -152,13 +159,14 @@ async function decode<T extends { id: string }>(
 ): Promise<T> {
   if (!('ciphertext' in data)) {
     if (key) throw Error(tr('加密状态已改变，请刷新'))
+    if ('packed' in data) return unpack<T>(new Blob([data.packed]))
     return data
   }
   if (!key) throw Error(tr('请先解锁作品库'))
   const bytes = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: data.iv, additionalData: encoder.encode(store + data.id) },
     key,
-    await data.ciphertext.arrayBuffer(),
+    data.ciphertext instanceof Blob ? await data.ciphertext.arrayBuffer() : data.ciphertext,
   )
   return unpack<T>(new Blob([bytes]))
 }
@@ -206,10 +214,14 @@ async function commit(
   clear = false,
   insertOnly = false,
   parkedJobs?: Stored<Parked> | null,
+  tickets: { id: string; value?: Stored<Ticket>; add?: boolean }[] = [],
 ) {
   const conn = await db()
   return new Promise<void>((resolve, reject) => {
-    const tx = conn.transaction([summaries, files, config], 'readwrite')
+    const tx = conn.transaction([summaries, files, config], 'readwrite', {
+      // A committed ticket can authorize removal of the only server copy.
+      durability: tickets.length ? 'strict' : 'default',
+    })
     const list = tx.objectStore(summaries)
     const media = tx.objectStore(files)
     const options = tx.objectStore(config)
@@ -225,7 +237,14 @@ async function commit(
         tx.abort()
         return
       }
-      if (clear || parkedJobs === null) options.delete(waitingKey)
+      if (clear) options.clear()
+      for (const { id, value, add } of tickets) {
+        const name = ticketKey + id
+        if (!value) options.delete(name)
+        else if (add) options.add(value, name)
+        else options.put(value, name)
+      }
+      if (parkedJobs === null) options.delete(waitingKey)
       else if (parkedJobs) options.put(parkedJobs, waitingKey)
       if (clear) {
         list.clear()
@@ -254,6 +273,7 @@ async function commit(
       )
     }
     tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error || Error(tr('作品库已在其他页面更改，请刷新后重试')))
     tx.onabort = () => reject(tx.error || Error(tr('作品库已在其他页面更改，请刷新后重试')))
   })
 }
@@ -261,10 +281,36 @@ export async function clearGallery() {
   await commit(await state(), [], [], {}, true)
   lockGallery()
 }
-export async function deleteGallery(ids: string[]) {
+export async function deleteGallery(ids: string[], temporary: Artwork[] = []) {
   const s = await state()
-  session(s)
-  await commit(s, [], ids)
+  const active = session(s)
+  // A temporary batch is one server object. Keep its other images recoverable
+  // and remember explicit deletions so they do not reappear after a reload.
+  const receipts: Ticket[] = []
+  const updates = []
+  for (const id of new Set(temporary.map((a) => a.batchId))) {
+    if (!id) continue
+    const t = await readTicket(id)
+    if (!t?.job) continue
+    const deleted = temporary.filter((a) => a.batchId === id).map((a) => a.id)
+    const omitted = [...new Set([...(t.omitted ?? []), ...deleted])]
+    const all = omitted.length >= t.job.draft.settings.n
+    const next = all ? { ...t, job: undefined, saved: [] } : { ...t, omitted }
+    if (all) receipts.push(next)
+    updates.push({ id, value: await encode(next, active?.key, ticketKey) })
+  }
+  if (active !== session(s)) throw Error(tr('请先解锁作品库'))
+  await commit(
+    s,
+    [],
+    ids,
+    updates.length ? { vault: s.vault } : undefined,
+    false,
+    false,
+    undefined,
+    updates,
+  )
+  return receipts
 }
 export async function fullArtwork(item: Artwork): Promise<Artwork> {
   if (!item.lazy) return item
@@ -333,7 +379,7 @@ async function split(
   if (include || enabled(galleryOptions.state)) payload.editState = editState
   return [await encode(index, key, summaries), await encode(payload, key, files)]
 }
-export async function saveGallery(items: Artwork[], include = false) {
+export async function saveGallery(items: Artwork[], include = false, ticket?: Ticket) {
   const thumbnails = new Map<string, { thumb: Blob; actualSize?: string }>()
   if (!items.length) return thumbnails
   const s = await state()
@@ -341,7 +387,12 @@ export async function saveGallery(items: Artwork[], include = false) {
   const rows: Pair[] = []
   for (const item of items) rows.push(await split(item, active?.key, include, thumbnails))
   if (active !== session(s)) throw Error(tr('请先解锁作品库'))
-  await commit(s, rows, [], undefined, false, true)
+  // Persist the acknowledgement in the same transaction as the original files.
+  // A crash or a second tab cannot turn a partial save into a server deletion.
+  const receipt = ticket && { ...ticket, job: undefined, saved: items.map((item) => item.id) }
+  const updates = receipt ? [{ id: receipt.id, value: await encode(receipt, active?.key, ticketKey) }] : []
+  if (active !== session(s)) throw Error(tr('请先解锁作品库'))
+  await commit(s, rows, [], undefined, false, true, undefined, updates)
   return thumbnails
 }
 // For light edits (favorites / labels), preserve existing attachments and storage preferences.
@@ -420,11 +471,60 @@ export async function setGalleryPassword(password: string | null) {
   const waiting = await parked(s)
   const nextJobs = waiting ? await encode(waiting, next?.key, config) : undefined
   session(s)
-  await commit(s, pairs, [], { vault: next?.vault }, false, false, nextJobs)
+  const tickets = await Promise.all(
+    (await readTickets()).map(async (t) => ({ id: t.id, value: await encode(t, next?.key, ticketKey) })),
+  )
+  if (version !== sessionVersion) throw Error(tr('加密操作已取消'))
+  await commit(s, pairs, [], { vault: next?.vault }, false, false, nextJobs, tickets)
   if (version === sessionVersion) unlocked = next
 }
 export function bytesText(bytes: number) {
   if (bytes >= 1024 ** 3) return (bytes / 1024 ** 3).toFixed(2) + ' GB'
   if (bytes >= 1024 ** 2) return (bytes / 1024 ** 2).toFixed(2) + ' MB'
   return Math.ceil(bytes / 1024) + ' KB'
+}
+
+// Keep recovery data under the same vault key and revision checks as the gallery.
+// No queue data or bearer tickets are included in artwork exports.
+const ticketKey = 'background/'
+export type Ticket = {
+  id: string
+  scope: string
+  secret: string
+  started: number
+  job?: import('./useJobs').Job
+  saved?: string[]
+  omitted?: string[]
+}
+export async function saveTicket(ticket: Ticket) {
+  const s = await state()
+  const active = session(s)
+  const value = await encode(ticket, active?.key, ticketKey)
+  if (active !== session(s)) throw Error(tr('请先解锁作品库'))
+  await commit(s, [], [], undefined, false, false, undefined, [{ id: ticket.id, value, add: true }])
+}
+export async function dropTicket(id: string) {
+  const s = await state()
+  session(s)
+  await commit(s, [], [], undefined, false, false, undefined, [{ id }])
+}
+export async function readTicket(id: string) {
+  const s = await state()
+  const data = await get<Stored<Ticket>>(config, ticketKey + id)
+  return data && decode(data, session(s)?.key, ticketKey)
+}
+export async function readTickets() {
+  const s = await state()
+  const conn = await db()
+  const rows = await new Promise<Stored<Ticket>[]>((resolve, reject) => {
+    const request = conn
+      .transaction(config)
+      .objectStore(config)
+      .getAll(IDBKeyRange.bound(ticketKey, ticketKey + '\uffff'))
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  const out: Ticket[] = []
+  for (const row of rows) out.push(await decode(row, session(s)?.key, ticketKey))
+  return out
 }

@@ -20,6 +20,7 @@ import {
   type Reference,
   type RequestOptions,
   type Result,
+  type Settings,
 } from './api.ts'
 
 export type ChatTurn = { role: 'user' | 'assistant'; text: string; image?: Blob }
@@ -127,24 +128,28 @@ export function chatImage(options: ChatOptions): Promise<Result> {
       ...(s.safety_identifier && { safety_identifier: s.safety_identifier }),
     }
     const res = await send('responses', JSON.stringify(body))
-    const { outputs, meta, toolUsage } = await parseResponse(res, model)
-    const calls = outputs.filter((x) => x.type === 'image_generation_call')
-    const first = calls.find((x) => x.result && !x.error && x.status !== 'failed')
-    if (!first) {
-      const failure = calls.find((x) => x.error)
-      if (failure) throw apiError(res.status, failure)
-      throw new RequestError(tr('对话未返回图片，请检查主模型的生图工具权限或调整指令。主模型可能已计费。'))
-    }
-    const info = readMeta({ ...first, usage: toolUsage ?? first.usage })
-    if (typeof first.revised_prompt === 'string') info.revisedPrompt = first.revised_prompt
-    if (first.action === 'edit' || first.action === 'generate' || first.action === 'auto')
-      info.action = first.action
-    return readImages(
-      calls.map((c) => ({ b64_json: c.error || c.status === 'failed' ? undefined : c.result })),
-      s,
-      { ...info, ...meta },
-    )
+    return chatResult(res, model, s)
   })
+}
+
+export async function chatResult(res: Response, model: string, s: Settings) {
+  const { outputs, meta, toolUsage } = await parseResponse(res, model)
+  const calls = outputs.filter((x) => x.type === 'image_generation_call')
+  const first = calls.find((x) => x.result && !x.error && x.status !== 'failed')
+  if (!first) {
+    const failure = calls.find((x) => x.error)
+    if (failure) throw apiError(res.status, failure)
+    throw new RequestError(tr('对话未返回图片，请检查主模型的生图工具权限或调整指令。主模型可能已计费。'))
+  }
+  const info = readMeta({ ...first, usage: toolUsage ?? first.usage })
+  if (typeof first.revised_prompt === 'string') info.revisedPrompt = first.revised_prompt
+  if (first.action === 'edit' || first.action === 'generate' || first.action === 'auto')
+    info.action = first.action
+  return readImages(
+    calls.map((c) => ({ b64_json: c.error || c.status === 'failed' ? undefined : c.result })),
+    s,
+    { ...info, ...meta },
+  )
 }
 
 export function assistPrompt(options: AssistantOptions): Promise<{ text: string; meta: ApiMeta }> {

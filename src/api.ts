@@ -33,6 +33,12 @@ export type ApiContext = {
   publicSite?: boolean
   onSubmit?: () => void
   clientId?: string
+  backgroundSend?: (
+    op: string,
+    body: string | FormData,
+    headers: Headers,
+    receipts: string[],
+  ) => Promise<Response>
 }
 export type RequestOptions = ApiContext & {
   settings: Settings
@@ -451,7 +457,10 @@ export async function callApi<T extends { meta: ApiMeta }>(
     if (typeof body === 'string') headers.set('Content-Type', 'application/json')
     signal.throwIfAborted()
     options.onSubmit?.()
-    const res = await fetch('/api/studio?op=' + op, { ...writeOptions, headers, body, signal })
+    const res =
+      options.backgroundSend && body
+        ? await options.backgroundSend(op, body, headers, receipts)
+        : await fetch('/api/studio?op=' + op, { ...writeOptions, headers, body, signal })
     requestId = identifier(res.headers.get('x-request-id'))
     if (!res.ok) {
       const data = await res.json().catch(() => null)
@@ -477,7 +486,7 @@ export async function callApi<T extends { meta: ApiMeta }>(
         : new RequestError(
             error instanceof TransferError ? error.message : tr('无法连接网站或连接中断，请检查网络。'),
           )
-    failure.requestId = requestId
+    failure.requestId ??= requestId
     failure.clientId = clientId
     throw failure
   } finally {
@@ -703,6 +712,11 @@ export function svgSettings(s: Settings) {
   return { svg: { model: s.svg_model, ...(s.svg_effort && { reasoning: { effort: s.svg_effort } }) } }
 }
 
+export async function imageResult(res: Response, settings: Settings) {
+  const { payload, items } = await responseData(res)
+  return readImages(items, settings, readMeta(payload))
+}
+
 export function generate(options: RequestOptions): Promise<Result> {
   const {
     settings: s,
@@ -787,8 +801,7 @@ export function generate(options: RequestOptions): Promise<Result> {
     if (streaming(s) && !res.headers.get('Content-Type')?.includes('application/json')) {
       answer = await streamResult(res, options, edit ? 'image_edit' : 'image_generation')
     } else {
-      const { payload, items } = await responseData(res)
-      answer = await readImages(items, s, readMeta(payload))
+      answer = await imageResult(res, s)
     }
     // Eligibility still depends on the user's organization and retention settings.
     answer.meta.stored = save && !!identifier(res.headers.get('x-request-id'))

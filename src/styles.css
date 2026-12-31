@@ -1776,3 +1776,45 @@ kbd {
     right: 6px;
   }
 }
+
+.photo-original {
+  display: block;
+  margin: auto;
+  max-width: 100%;
+  max-height: 48dvh;
+  object-fit: contain;
+  -webkit-touch-callout: default;
+  -webkit-user-select: auto;
+  user-select: auto;
+  touch-action: auto;
+}
+.photo-hint {
+  margin: 0;
+  line-height: 1.65;
+}
+.photo-actions > button {
+  flex: 1 1 auto;
+}
+@media (max-width: 620px) {
+  .actions:has(.photo-save) {
+    width: 100%;
+  }
+  .actions:has(.photo-save) > .secondary {
+    flex: 1 1 auto;
+  }
+  .actions:has(.photo-save) > .photo-save {
+    flex: 1 0 50%;
+  }
+}
+
+@media (max-width: 620px) {
+  .toast[role='status'] {
+    top: calc(12px + env(safe-area-inset-top));
+    bottom: auto;
+    pointer-events: none;
+  }
+  .waiting p {
+    padding-inline: 12px;
+    text-wrap: pretty;
+  }
+}

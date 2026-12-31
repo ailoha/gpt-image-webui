@@ -10,6 +10,8 @@
 
 ## 部署到 Vercel
 
+下方两个按钮都先部署轻量版。如需离开页面后继续生成，请再[开启后台生成](#开启后台生成)。两种部署方式均支持[手机保存到相册](#手机保存到相册)。
+
 **推荐使用密码保护。** 点击下方按钮创建自己的副本，在 Vercel 填写两个变量。
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ACCESS_PASSWORD&envDescription=%E5%A1%AB%E5%86%99%20OpenAI%20%E9%A1%B9%E7%9B%AE%E5%AF%86%E9%92%A5%E5%92%8C%E7%8B%AC%E7%AB%8B%E5%AF%86%E7%A0%81%E3%80%82%E5%AF%86%E7%A0%81%E4%B8%BA%2012%20%E8%87%B3%20256%20%E4%B8%AA%E5%AD%97%E7%AC%A6%E3%80%82%E5%90%AB%E6%B1%89%E5%AD%97%E6%97%B6%EF%BC%8C%E6%B1%89%E5%AD%97%E3%80%81%E6%A0%87%E7%82%B9%E5%92%8C%E5%85%A8%E8%A7%92%E7%AC%A6%E5%8F%B7%E5%90%88%E8%AE%A1%E6%BB%A1%208%20%E4%B8%AA%E4%B9%9F%E5%8F%AF%E3%80%82&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.zh-CN.md%23%E7%8E%AF%E5%A2%83%E5%8F%98%E9%87%8F)
@@ -30,6 +32,35 @@
 
 </details>
 
+## 选择部署方式
+
+| | 轻量版 | 后台生成版 |
+| --- | --- | --- |
+| 部署步骤 | 使用上方任一部署按钮 | 先完成一键部署，再连接私有存储并开启后台任务 |
+| 额外服务 | 无 | Vercel Queues 与私有 Vercel Blob |
+| 离开页面 | 生成期间保持页面打开 | 看到“后台已接收”后即可离开 |
+| 流式预览 | 支持符合条件的单张图片 | 只取回成图 |
+| 作品库 | 本机保存，可选加密 | 同一本机作品库，自动取回结果 |
+
+### 开启后台生成
+
+1. 在 Vercel 项目的 **Storage** 中新建 **Private** 类型的 [Blob 存储](https://vercel.com/docs/vercel-blob/private-storage)，连接到 **Production**。优先选择与函数相同的地区。保留平台自动提供的服务端变量 `BLOB_READ_WRITE_TOKEN` 或配合 OIDC 使用的 `BLOB_STORE_ID`。如需在预览环境使用后台生成，请单独配置存储。
+2. 在 **Production** 添加 `BACKGROUND_JOBS=true`，然后重新部署。`vercel.json` 已配置[队列触发器](https://vercel.com/docs/queues/quickstart)，由 `api/worker.js` 执行任务。无需另装数据库、定时器或常驻服务。留意套餐的[队列用量](https://vercel.com/docs/queues/pricing)、[存储用量](https://vercel.com/docs/vercel-blob/usage-and-pricing)和函数限制。
+3. 登录后打开「访问与设置」。配置齐全时「后台生成」默认开启。想看实时预览，可在当前浏览器关闭开关。未配置开关或存储凭据时使用轻量版。断开存储、迁移域名或轮换服务端凭据前，请先取回未完成的作品。
+
+### 离开页面和取回结果
+
+- 点击生成，等到出现 **“后台已接收”** 后再锁屏、切换应用或关掉标签页。上传中的图片、仍在浏览器等待的任务需要保持页面打开。批量创作请等到每项都已接收或完成。「生成时保持屏幕常亮」默认关闭，系统可能拒绝常亮请求。
+- 请在**提交后 24 小时内，用原设备的同一浏览器和用户配置打开原网址**。登录过期时重新登录，加密作品库需要先解锁。网站自动查询原任务，默认将成图保存到本机作品库。清除网站数据、关闭无痕会话或更换浏览器都可能丢失取回凭据。
+- 每项任务有独立编号和私密取回凭据。队列去重与[条件写入](https://vercel.com/docs/vercel-blob#conditional-writes)共同防止重复执行。刷新页面会查询原任务。上游响应丢失或函数超时仍可能发生已计费却没有成图的情况，网站不会自动重发这次付费请求。「停止等待」只停止本页查询，可在队列点「查询原任务」或稍后重新访问。手动重新生成会发起新的付费请求。
+- 后台模式支持文生图、图片编辑和对话生图。提示词助手仍在前台运行。浏览器批量创作逐项调用普通 API，按标准价格计费。后台函数的单次运行上限为 300 秒，其中会预留保存结果的时间。
+
+### 手机保存到相册
+
+在触屏设备上，打开生成结果、大图查看器或作品库，点「保存到相册」。iPhone 选择「打开系统分享 → 存储图像」。安卓可选择支持导入图片的相册应用。也可以长按弹窗中的原尺寸图片，使用浏览器提供的保存选项。[系统分享](https://developer.mozilla.org/zh-CN/docs/Web/API/Navigator/share)需要 HTTPS 和手动点击，菜单由系统和浏览器决定，网页不能静默写入手机相册。
+
+PNG、JPEG 和 GIF 直接分享图片文件。为兼容相册，WebP 和经过安全清理的 SVG 会生成 PNG 副本。「下载原文件」保留常规下载格式。本机作品库和手机相册分别保存。
+
 ## 使用工作台
 
 - **普通模式** 可以设置提示词、参考图、比例、分辨率、画质和格式。「4K 横版」为 3840 × 2160，「4K 竖版」为 2160 × 3840。选好比例后点「最高」可选择该比例的最大尺寸，正方形最高 2880 × 2880。
@@ -48,6 +79,8 @@
 | `ALLOW_PUBLIC_ACCESS` | 仅当值为 `true` 且未配置密码和 GitHub 凭据时允许公开访问。缺少访问配置或配置冲突时会关闭访问。 |
 | `SITE_ORIGIN` | GitHub 认证的正式 HTTPS 域名，例如 `https://studio.example.com`。 |
 | `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、`GITHUB_USER_ID` | GitHub 登录所需。用户 ID 须填获准账号的数字编号。 |
+| `BACKGROUND_JOBS` | 可选。连接私有 Blob 存储后设为 `true`，启用后台生成。 |
+| `BLOB_READ_WRITE_TOKEN` 或 `BLOB_STORE_ID` | 连接私有存储后由平台提供。使用存储 ID 时搭配 Vercel OIDC。请勿加 `VITE_` 前缀。 |
 | `OPENAI_ORG_ID`、`OPENAI_PROJECT_ID` | 可选。项目需要指定组织或项目请求头时填写。 |
 | `OPENAI_TEXT_MODELS` | 可选。对话和提示词助手的主模型白名单，英文逗号分隔。默认 `gpt-5.4-mini,gpt-5.4`，需开放 Responses API 权限。 |
 | `SESSION_SECRET`、`SESSION_VERSION` | 可选。前者用于会话签名，后者用于控制会话版本。修改版本并重新部署后，旧 Cookie 无法用于新部署。 |
@@ -70,12 +103,17 @@
 ```text
 浏览器 → /api/auth   → 校验密码或通过 GitHub 授权
 浏览器 → /api/studio → OpenAI Images、Responses 或 Uploads API
+浏览器 → /api/jobs   → 私有 Blob 与 Vercel Queues → 后台函数 → OpenAI
+浏览器 ← /api/jobs   ← 取回私有结果，本地保存成功后确认清理
 ```
 
 浏览器请求同一域名的接口。Vercel 函数逐次检查登录状态、操作类型和参数，在服务端添加密钥。OpenAI 收到的网络连接来自站点服务器。提示词、参考图和生成结果会经过部署服务。应用不创建服务器作品库，也不主动记录请求正文。托管平台和上游服务各自的数据政策仍然适用。参见 [OpenAI 密钥安全指南](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)。
 
 - 私人站点使用有效期 12 小时的签名 HttpOnly Cookie，可设置空闲自动退出。退出时会清除当前浏览器的会话，并通知同一域名下的其他标签页。持有访问密码的人都可以使用站点额度。
-- 图片结果和预览通过函数流式返回。输入接近 [Vercel 请求大小限制](https://vercel.com/docs/functions/limitations) 时，私人站点会先征求同意，再通过 [OpenAI Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create) 分片上传原图。这需要文件权限。应用将临时文件设为一小时到期，使用后请求删除。也可以取消并在本机缩小图片。超大的文字和编辑状态仍需缩减到单次请求可以容纳的大小。
+- 后台模式将校验过的请求暂存在私有 Blob。后台函数领取任务时用状态记录替换输入内容。队列消息只含路由及校验信息。私人站点取回结果时同时检查登录会话和浏览器持有的随机凭据，不生成公开图片链接。
+- 原图成功写入 IndexedDB 后，应用确认保存并请求删除临时副本。关闭本机保存、作品库锁定或本机空间不足时，未取回的图片最多可在提交后 24 小时内读取。手动删除临时图片后不会再次取回该图，删除同批全部临时图片后会请求提前清理。应用到期停止提供结果并安排清理，实际删除可能延迟，另有 [Blob 自动到期](https://vercel.com/docs/vercel-blob/using-blob-sdk)兜底。图片删除后会短期保留小型去重记录。OpenAI 自身的保留策略和主动选择的云端续编独立生效。
+- 浏览器临时保存任务凭据和设置。本机保存开启时包含提示词，严格保留选区外像素时还会暂存合成所需的首图与遮罩。加密作品库会同时加密这些记录，导出备份不含任务凭据。
+- 前台模式的图片结果和预览通过函数流式返回。输入接近 [Vercel 请求大小限制](https://vercel.com/docs/functions/limitations) 时，私人站点会先征求同意，再通过 [OpenAI Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create) 分片上传原图。这需要文件权限。应用将临时文件设为一小时到期，使用后请求删除。也可以取消并在本机缩小图片。超大的文字和编辑状态仍需缩减到单次请求可以容纳的大小。
 - 偏好、草稿、用量记录保存在本浏览器。作品库加密覆盖本机作品和手动暂存的任务，不覆盖导出的文件、草稿或偏好。旧版浏览器密钥不会被读取或迁移，可在原域名点「移除旧密钥」。
 - 停止等待后，上游仍可能完成请求并计费。重试前请检查账单。托管平台和 API 的限制因项目而异，请按需限制访问、减少收集个人信息。
 
@@ -91,7 +129,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-打开 Vite 显示的本机地址。开发和预览服务器会在本机运行与生产环境相同的 API 处理程序，仅供本机访问。单独发布 `dist/` 静态目录将缺少服务端接口。
+打开 Vite 显示的本机地址。本地开发和预览使用轻量模式，仅供本机访问。可以运行 `npm run test:recovery` 模拟后台任务，在 Vercel 上验证托管队列。单独发布 `dist/` 静态目录将缺少服务端接口。
 
 ```sh
 npm test

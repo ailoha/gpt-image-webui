@@ -10,6 +10,8 @@ A self-hosted studio for GPT Image 2.6. Generate 4K images, edit with references
 
 ## Deploy on Vercel
 
+Both buttons start with the lightweight version. [Enable background generation](#enable-background-generation) to leave the page while a job runs. [Save to your phone](#save-to-your-phone) works in both versions.
+
 **Password protection is recommended.** This button creates your own copy and asks for two values.
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ACCESS_PASSWORD&envDescription=Use%20a%20separate%20password%20of%2012%E2%80%93256%20characters.%20With%20Han%20characters%2C%208%20Han%20characters%2C%20punctuation%20marks%20and%20fullwidth%20symbols%20combined%20also%20qualify.&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.md%23environment-variables)
@@ -30,6 +32,35 @@ Enter your project key and type `true` for `ALLOW_PUBLIC_ACCESS`. Leave password
 
 </details>
 
+## Choose a deployment
+
+| | Lightweight | Background generation |
+| --- | --- | --- |
+| Setup | Use either deploy button above | Deploy first, then connect private storage and enable the worker |
+| Extra services | None | Vercel Queues and a private Vercel Blob store |
+| Leaving the page | Keep it open during generation | Leave after the site confirms acceptance |
+| Live previews | Available for supported single images | Final images only |
+| Gallery | Local, with optional encryption | Same gallery, with automatic retrieval |
+
+### Enable background generation
+
+1. In your Vercel project, open **Storage**, create a **private** [Blob store](https://vercel.com/docs/vercel-blob/private-storage) and connect it to **Production**. Prefer the same region as your functions. Let Vercel provision `BLOB_READ_WRITE_TOKEN` or `BLOB_STORE_ID` with OIDC. Keep them server-side. Use separate storage for any preview that needs background jobs.
+2. Add `BACKGROUND_JOBS=true` in **Production**, then redeploy. The [queue trigger](https://vercel.com/docs/queues/quickstart) in `vercel.json` invokes `api/worker.js`. No separate database, cron job or long-running process is required. Check [Queues usage](https://vercel.com/docs/queues/pricing), [Blob usage](https://vercel.com/docs/vercel-blob/usage-and-pricing) and function limits on your plan.
+3. Sign in and open **Settings**. **Background generation** defaults to on when both settings are present. Turn it off in this browser for live previews. Without the flag or storage credentials, the app uses lightweight mode. Collect pending results before disconnecting the store, changing domains or rotating server secrets.
+
+### Leave and return
+
+- Wait for **Job accepted** before closing the tab, switching apps or locking your phone. Uploads and jobs still waiting in the browser need the page. In a batch, wait until every job is accepted or finished. **Keep screen awake during generation** is optional and off by default. Your device can decline it.
+- Return to **the same site in the same browser profile within 24 hours of submission**. Sign in again if needed, then unlock an encrypted gallery. The browser checks the original job and saves completed images locally by default. Clearing site data, closing a private browsing session or using a different browser can lose the recovery ticket.
+- A job ID, private browser ticket, queue deduplication and a [conditional write](https://vercel.com/docs/vercel-blob#conditional-writes) protect against repeated deliveries. A refresh checks status. A lost provider response or a worker timeout can still mean a charge without a usable image. The worker never automatically repeats that paid call. **Stop waiting** stops local polling. Use **Check existing job** or return later. Manually generating again is a new chargeable request.
+- Background generation covers image creation, edits and image chat. Prompt assistance stays in the foreground. Browser batches still use ordinary API calls at standard prices. The worker has a 300-second execution limit and reserves time to save the result.
+
+### Save to your phone
+
+On a touch device, open the result, viewer or gallery and choose **Save to Photos**. On iPhone, tap **Open share sheet → Save Image**. On Android, choose a compatible photo app. You can also touch and hold the full-size image if your browser offers a save action. The [system share sheet](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/share) requires HTTPS and a user action. Available destinations depend on the device. A website cannot silently add files to your photo library.
+
+PNG, JPEG and GIF are shared as files. WebP and the sanitized SVG preview use a PNG copy for compatibility. **Download original** keeps the normal download format. Saving in the browser gallery is separate from saving to Photos.
+
 ## Use the studio
 
 - **Basic** covers prompts, references, aspect ratio, resolution, quality and format. Select **4K landscape** for 3840 × 2160 or **4K portrait** for 2160 × 3840. **Max** keeps the selected ratio. A square goes up to 2880 × 2880.
@@ -48,6 +79,8 @@ Use **Vercel → Project → Settings → Environment Variables**. Use [Secret](
 | `ALLOW_PUBLIC_ACCESS` | Public access requires exactly `true` and no password or GitHub credentials. An absent or conflicting access configuration locks the site. |
 | `SITE_ORIGIN` | For GitHub sign-in, the canonical HTTPS origin, e.g. `https://studio.example.com`. |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_USER_ID` | For GitHub sign-in. The allowed user ID is numeric. |
+| `BACKGROUND_JOBS` | Optional. Set to `true` with private Blob storage for background generation. |
+| `BLOB_READ_WRITE_TOKEN` or `BLOB_STORE_ID` | Provided by the connected private store. The store ID uses Vercel OIDC. Never use a `VITE_` prefix. |
 | `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` | Optional routing headers for projects that require them. |
 | `OPENAI_TEXT_MODELS` | Optional comma-separated allowlist for prompt assistance and chat. Defaults to `gpt-5.4-mini,gpt-5.4`. Requires Responses API access. |
 | `SESSION_SECRET`, `SESSION_VERSION` | Optional additional signing secret and session version. Change the version and redeploy to invalidate old cookies on the new deployment. |
@@ -70,12 +103,17 @@ Use a single line for `ACCESS_PASSWORD`. Each Unicode code point counts once, in
 ```text
 Browser → /api/auth   → password check or GitHub sign-in
 Browser → /api/studio → OpenAI Images, Responses or Uploads API
+Browser → /api/jobs   → private Blob + Vercel Queues → worker → OpenAI
+Browser ← /api/jobs   ← private result, then a local save and cleanup acknowledgement
 ```
 
 The browser calls the same origin. Vercel Functions authenticate each request, check supported operations and parameters, and add the server key. OpenAI receives the server’s outbound connection. Requests, prompts, reference images and results pass through the deployment. The app does not create a server-side gallery or intentionally log request bodies. Hosting and provider policies still apply. Follow [OpenAI key safety guidance](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety).
 
 - Private sessions use signed, HttpOnly cookies for 12 hours. Signing out clears this browser’s cookie and closes the workspace across tabs. Idle sign-out is optional. Shared passwords grant the same access to everyone who knows them.
-- Image results and live previews stream through the function. For inputs approaching the [Vercel request limit](https://vercel.com/docs/functions/limitations), private sites ask before sending the original in parts via [OpenAI Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create). This needs file permissions. The app requests deletion after use and sets one-hour file expiry. To avoid temporary uploads, resize references locally. Large text or edit states must still fit a single request.
+- Background mode temporarily stores the validated request in private Blob storage. Claiming a job replaces the input with a status record. Queue messages contain routing and verification data only. Private sites require a valid login plus the browser’s random recovery ticket to fetch a result. No public image URL is created.
+- After the original files commit to IndexedDB, the site acknowledges the save and requests deletion. With saving off, a locked gallery or insufficient local space, uncollected results remain available for up to 24 hours from submission. Deleting a temporary image removes it from recovery. Deleting the whole batch requests early cleanup. The app enforces expiry and schedules cleanup. Physical deletion may lag. [Blob TTL](https://vercel.com/docs/vercel-blob/using-blob-sdk) provides a second cleanup path. Small deduplication receipts can persist briefly after image deletion. OpenAI’s own retention and explicit stored edits are separate.
+- The browser keeps a temporary recovery record with the job settings, the prompt if local saving is enabled, and any reference data needed for strict local mask composition. Gallery encryption covers these records. They are excluded from exports.
+- Foreground image results and live previews stream through the function. For inputs approaching the [Vercel request limit](https://vercel.com/docs/functions/limitations), private sites ask before sending the original in parts via [OpenAI Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create). This needs file permissions. The app requests deletion after use and sets one-hour file expiry. To avoid temporary uploads, resize references locally. Large text or edit states must still fit a single request.
 - Drafts, usage and preferences are local. The gallery passphrase protects saved gallery data and parked jobs. It does not encrypt exports, drafts or browser settings. The old version’s browser keys are never imported. Use **Remove old key** on the original domain if needed.
 - Stopping a job cannot guarantee cancellation upstream. Verify charges before retrying. Hosting limits and API availability vary. Restrict deployment access and collection of personal data to your needs.
 
@@ -91,7 +129,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open the loopback URL printed by Vite. The development and preview servers run the same API handlers locally. Keep them on localhost. A static copy of `dist/` alone lacks the API functions.
+Open the loopback URL printed by Vite. Vite development and local preview use the lightweight handlers. Test managed queues on Vercel or run the simulated recovery suite with `npm run test:recovery`. Keep them on localhost. A static copy of `dist/` alone lacks the API functions.
 
 ```sh
 npm test

@@ -8,6 +8,18 @@
     "api/studio.js": {
       "maxDuration": 300,
       "supportsCancellation": true
+    },
+    "api/jobs.js": {
+      "maxDuration": 60
+    },
+    "api/worker.js": {
+      "maxDuration": 300,
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "image-jobs"
+        }
+      ]
     }
   },
   "headers": [

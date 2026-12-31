@@ -1,3 +1,5 @@
+import { SaveActions } from './PhotoSave'
+import { isTemporaryResult, removeWorks } from './background'
 import { tr, language } from './i18n.ts'
 import { useState, useEffect, useRef, useMemo, type Dispatch, type SetStateAction } from 'react'
 import {
@@ -5,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CheckSquare,
-  Download,
   FolderOpen,
   Heart,
   ImagePlus,
@@ -18,17 +19,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
-import {
-  deleteGallery,
-  download,
-  fullArtwork,
-  isRaster,
-  prefs,
-  readGallery,
-  saveBlob,
-  saveGallery,
-  type Artwork,
-} from './studio'
+import { fullArtwork, isRaster, prefs, readGallery, saveBlob, saveGallery, type Artwork } from './studio'
 import {
   bytesText,
   galleryEncrypted,
@@ -47,6 +38,7 @@ import './portfolio.css'
 
 type Items = Dispatch<SetStateAction<Artwork[]>>
 type Props = {
+  background?: boolean
   items: Artwork[]
   setItems: Items
   keep: boolean
@@ -142,6 +134,7 @@ const sorts: Record<string, (a: Artwork, b: Artwork) => number> = {
 const pageSize = 24
 
 export default function Library({
+  background,
   items,
   setItems,
   keep,
@@ -287,8 +280,7 @@ export default function Library({
   async function operate() {
     if (dialog === 'remove') {
       const removing = new Set(focus.map((a) => a.id))
-      const persisted = focus.filter((a) => !unsaved.includes(a.id))
-      if (persisted.length) await deleteGallery(persisted.map((a) => a.id))
+      await removeWorks(focus, unsaved)
       setItems((prev) => prev.filter((a) => !removing.has(a.id)))
       finish()
     } else if (dialog === 'organize') {
@@ -407,12 +399,16 @@ export default function Library({
           {tr('在本机保存新作品及提示词')}
         </label>
         {locked
-          ? tr('作品库已锁定，新作品仅本页可见')
+          ? background
+            ? tr('请先解锁作品库，再提交或取回后台任务。')
+            : tr('作品库已锁定，新作品仅本页可见')
           : keep
             ? encrypted
               ? tr('本地加密已开启')
               : tr('仅此浏览器可见，请定期备份')
-            : tr('新作品将在刷新或关闭后消失')}
+            : background
+              ? tr('后台结果可在提交后 24 小时内取回，请及时下载。')
+              : tr('新作品将在刷新或关闭后消失')}
       </div>
       {storage?.quota && storage.usage && storage.usage / storage.quota > 0.8 ? (
         <p className="alert">{tr('当前站点存储空间已使用超过 80%，请先备份重要作品。')}</p>
@@ -593,7 +589,9 @@ export default function Library({
                   <div className="row">
                     <small>
                       {unsaved.includes(a.id)
-                        ? tr('仅本页')
+                        ? isTemporaryResult(a)
+                          ? tr('未保存')
+                          : tr('仅本页')
                         : new Date(a.created).toLocaleDateString(language())}
                     </small>
                     <button
@@ -613,14 +611,7 @@ export default function Library({
                     >
                       <FolderOpen />
                     </button>
-                    <button
-                      className="icon"
-                      title={tr('下载')}
-                      aria-label={tr('下载')}
-                      onClick={() => void download(a)}
-                    >
-                      <Download />
-                    </button>
+                    <SaveActions item={a} compact />
                     <button
                       className="icon"
                       title={tr('删除')}

@@ -13,6 +13,7 @@ export type Account = {
   authenticated: true
   method: 'password' | 'github' | 'public'
   ready: boolean
+  background?: boolean
   expires?: number
   scope: string
 }

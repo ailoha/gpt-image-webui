@@ -20,10 +20,13 @@
     "test:conversation": "node tests/conversation.mjs",
     "test:workspace": "node tests/workspace.mjs",
     "test:languages": "node tests/languages.mjs",
-    "test:ui": "npm run test:browser && npm run test:editor && npm run test:portfolio && npm run test:conversation && npm run test:workspace && npm run test:languages",
-    "check": "npm test && npm run build && npm run test:ui"
+    "test:ui": "npm run test:browser && npm run test:editor && npm run test:portfolio && npm run test:conversation && npm run test:workspace && npm run test:languages && npm run test:recovery",
+    "check": "npm test && npm run build && npm run test:ui",
+    "test:recovery": "node tests/recovery.mjs"
   },
   "dependencies": {
+    "@vercel/blob": "^3.0.1",
+    "@vercel/queue": "^0.12.1",
     "dompurify": "^3.5.2",
     "fflate": "^0.8.4",
     "gifuct-js": "^2.1.2",
@@ -42,5 +45,10 @@
   },
   "engines": {
     "node": "24.x"
+  },
+  "overrides": {
+    "@vercel/queue": {
+      "minimatch": "^11.0.31"
+    }
   }
 }

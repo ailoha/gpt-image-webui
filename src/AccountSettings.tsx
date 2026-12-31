@@ -19,7 +19,19 @@ export default function AccountSettings({
   close,
   clearAll,
   pending,
-}: SessionProps & { pending: boolean; close: () => void; clearAll: () => void }) {
+  background,
+  setBackground,
+  awake,
+  setAwake,
+}: SessionProps & {
+  background: boolean
+  setBackground: (v: boolean) => void
+  awake: boolean
+  setAwake: (v: boolean) => void
+  pending: boolean
+  close: () => void
+  clearAll: () => void
+}) {
   const [report, show] = useState<string[] | string>('')
   const [busy, setBusy] = useState(false)
   const controller = useRef<AbortController | null>(null)
@@ -46,6 +58,31 @@ export default function AccountSettings({
           <span>{tr('界面语言')}</span>
           <LanguagePicker />
         </div>
+        {account.background && (
+          <div>
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={background}
+                onChange={(e) => setBackground(e.target.checked)}
+              />
+              {tr('后台生成')}
+            </label>
+            <small className="muted">
+              {background
+                ? tr(
+                    '接收后可离开，返回时自动取回。输入和结果在私有存储中临时保留，保存到作品库后删除结果，最迟在提交 24 小时后到期。后台生成不提供流式预览。',
+                  )
+                : tr('新任务在前台生成，请保持页面打开。已提交的后台任务仍会自动取回。')}
+            </small>
+          </div>
+        )}
+        {navigator.wakeLock && (
+          <label className="row">
+            <input type="checkbox" checked={awake} onChange={(e) => setAwake(e.target.checked)} />
+            {tr('生成时保持屏幕常亮')}
+          </label>
+        )}
         <div className="infobox">
           <ShieldCheck size={19} />
           <p>
@@ -87,9 +124,7 @@ export default function AccountSettings({
               change={setIdle}
             />
             <small className="muted">
-              {tr(
-                '登录有效期为 12 小时。退出会结束同一浏览器本站的登录、清空未暂存的任务和对话。已发出的请求仍可能计费。',
-              )}
+              {tr('登录有效期为 12 小时。退出会清空本页对话和未暂存的等待任务。已提交的请求仍可能计费。')}
             </small>
             <button
               className="primary"

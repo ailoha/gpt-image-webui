@@ -9,8 +9,9 @@ const mocks = new Map()
 
 // Tests don't read .env. Real HTTP requests go through the local adapter and the
 // production session/validation code. Only the server's outbound fetch is stubbed.
-export function createServer(options) {
+export function createServer(options, jobStore) {
   const fakeEnv = {
+    ...(jobStore && { BACKGROUND_JOBS: 'true', BLOB_STORE_ID: 'test-store' }),
     ACCESS_PASSWORD: password,
     OPENAI_API_KEY: secret,
     OPENAI_ORG_ID: 'org_Test',
@@ -27,22 +28,26 @@ export function createServer(options) {
     plugins: [
       ...(options.plugins || []),
       react(),
-      localApi(fakeEnv, (request) => async (to, init) => {
-        const handler = mocks.get(request.headers.get('x-test-case'))
-        if (!handler) throw Error('No network in UI tests')
-        const req = new Request(to, init)
-        if (
-          new URL(to).origin !== 'https://api.openai.com' ||
-          req.headers.get('authorization') !== 'Bearer ' + secret ||
-          req.headers.has('cookie') ||
-          req.headers.has('referer') ||
-          req.headers.get('openai-project') !== 'proj_Test' ||
-          req.headers.get('openai-organization') !== 'org_Test' ||
-          !req.headers.has('x-client-request-id')
-        )
-          throw Error('Invalid upstream call')
-        return handler(req, new URL(to))
-      }),
+      localApi(
+        fakeEnv,
+        (request) => async (to, init) => {
+          const handler = mocks.get(request.headers.get('x-test-case'))
+          if (!handler) throw Error('No network in UI tests')
+          const req = new Request(to, init)
+          if (
+            new URL(to).origin !== 'https://api.openai.com' ||
+            req.headers.get('authorization') !== 'Bearer ' + secret ||
+            req.headers.has('cookie') ||
+            req.headers.has('referer') ||
+            req.headers.get('openai-project') !== 'proj_Test' ||
+            req.headers.get('openai-organization') !== 'org_Test' ||
+            !req.headers.has('x-client-request-id')
+          )
+            throw Error('Invalid upstream call')
+          return handler(req, new URL(to))
+        },
+        jobStore,
+      ),
     ],
   })
 }
@@ -59,15 +64,18 @@ export async function mockProvider(context, origin, errors, handle) {
     const request = route.request(),
       url = new URL(request.url())
     const h = await request.allHeaders()
+    // WebKit can attach HttpOnly cookies after Playwright's interception point.
+    // In that case also assert the cookie on arrival at the local server.
+    const webkit = context.browser()?.browserType().name() === 'webkit'
     if (
       url.origin !== origin ||
       h.authorization ||
       h['openai-project'] ||
       h['openai-organization'] ||
-      (url.pathname === '/api/studio' &&
+      (['/api/studio', '/api/jobs'].includes(url.pathname) &&
         (h['x-image-webui'] !== '1' ||
           request.method() !== 'POST' ||
-          !h.cookie?.includes('image-session=')))
+          (!webkit && !h.cookie?.includes('image-session='))))
     ) {
       errors.push('unexpected browser request ' + url.origin + url.pathname)
       return route.abort()

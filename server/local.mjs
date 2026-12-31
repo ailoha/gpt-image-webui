@@ -1,10 +1,12 @@
 import { Readable } from 'node:stream'
 import { auth } from './access.mjs'
 import { studio } from './studio.mjs'
+import { jobs } from './jobs.mjs'
 
 // The dev and preview servers run the same Web handlers as the deployed functions.
 // Only bind these endpoints to loopback. Vite never serializes env into a define.
-export function localApi(env, transport = () => fetch) {
+export function localApi(env, transport = () => fetch, jobStore) {
+  if (!jobStore) env = { ...env, BACKGROUND_JOBS: 'false' }
   function install(server) {
     server.middlewares.use(async (req, res, next) => {
       if (!req.url?.startsWith('/api/')) return next()
@@ -18,7 +20,14 @@ export function localApi(env, transport = () => fetch) {
       })
       try {
         const url = new URL('http://' + req.headers.host + req.url)
-        const handler = url.pathname === '/api/auth' ? auth : url.pathname === '/api/studio' ? studio : null
+        const handler =
+          url.pathname === '/api/auth'
+            ? auth
+            : url.pathname === '/api/studio'
+              ? studio
+              : url.pathname === '/api/jobs'
+                ? jobs
+                : null
         if (!handler) {
           res.writeHead(404).end()
           return
@@ -30,7 +39,12 @@ export function localApi(env, transport = () => fetch) {
           duplex: 'half',
           signal: controller.signal,
         })
-        const response = await handler(request, env, transport(request))
+        const target = transport(request)
+        const response = await handler(
+          request,
+          env,
+          handler === jobs ? jobStore?.(request, target, env) : target,
+        )
         const headers = Object.fromEntries(response.headers)
         if (response.headers.has('set-cookie')) headers['set-cookie'] = response.headers.getSetCookie()
         res.writeHead(response.status, headers)

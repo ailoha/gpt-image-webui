@@ -1,3 +1,4 @@
+import { SaveActions } from './PhotoSave'
 import { tr } from './i18n.ts'
 import { useEffect, useRef, useState, type ReactEventHandler } from 'react'
 import {
@@ -6,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
-  Download,
   Expand,
   Heart,
   Images,
@@ -35,7 +35,9 @@ import { useJobs, pending, type Job, type Conversation } from './useJobs'
 import { previewFile, Tasks, Series } from './Tasks'
 import Prompts, { defaultMain, ModelField, useDrafts } from './Prompts'
 import { parseLocal, writeLocal, checkLimits } from './workflow'
-import { labelGallery } from './gallery'
+import { labelGallery, readTicket, type Ticket } from './gallery'
+import { acknowledge, isTemporaryResult, removeWorks } from './background'
+import { useWakeLock } from './useWakeLock'
 import Library, { useArtwork } from './Library'
 import { Suspense, lazy } from 'react'
 import { Select } from './ui'
@@ -46,12 +48,10 @@ const Usage = lazy(() => import('./Usage'))
 import {
   readGallery,
   saveGallery,
-  deleteGallery,
   lockGallery,
   clearGallery,
   defaults,
   dollars,
-  download,
   isRaster,
   prefs,
   samples,
@@ -66,7 +66,7 @@ import { galleryDatabase, previousSite, projectName, storageKeys } from './stora
 function elapsed(seconds: number) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
-function Waiting({ job, stop }: { job: Job; stop: () => void }) {
+function Waiting({ job, stop, remaining }: { job: Job; stop: () => void; remaining: boolean }) {
   const preview = job.preview
   const [time, setTime] = useState(0)
   useEffect(() => {
@@ -87,7 +87,19 @@ function Waiting({ job, stop }: { job: Job; stop: () => void }) {
         <LoaderCircle className="spin" />
         {preview ? tr('正在细化预览') : tr('正在生成图像')} · {elapsed(time)}
       </h3>
-      <p>{tr('复杂画面可能需要几分钟，请保持页面打开。')}</p>
+      <p role="status">
+        {job.remote === 'sending'
+          ? tr('正在提交后台任务，请暂时保持页面打开。')
+          : job.remote === 'checking'
+            ? tr('正在查询原任务，不会重新提交。')
+            : job.remote === 'accepted'
+              ? remaining
+                ? tr('当前任务已接收。仍有任务等待提交，请保持页面打开。')
+                : tr('后台已接收，可以锁屏或离开。请在 24 小时内用此浏览器返回。')
+              : job.remote === 'receiving'
+                ? tr('正在取回后台生成的图片…')
+                : tr('复杂画面可能需要几分钟，请保持页面打开。')}
+      </p>
       {preview && (
         <button className="link" onClick={() => previewFile(preview)}>
           {tr('下载预览 ')}
@@ -196,11 +208,35 @@ export default function App(session: SessionProps) {
     notify,
   )
   const art = samples[sample]
-  const q = useJobs(account.scope, complete, notify, open)
+  const [useBackground, setBackground] = useState(() => parseLocal('background', true))
+  const [awake, setAwake] = useState(() => parseLocal('awake', false))
+  const background = !!account.background && useBackground
+  const q = useJobs(
+    account.scope,
+    complete,
+    notify,
+    open,
+    !!account.background,
+    background,
+    keep,
+    refreshGallery,
+  )
   const allPending = q.jobs.filter(pending)
   const running = allPending.find((j) => j.state === '执行中')
   const chatPending = allPending.some((j) => !!j.conversation)
   const busy = !!running
+  const requiresPage = allPending.some((j) => j.remote !== 'accepted' && j.remote !== 'receiving')
+  useWakeLock(awake && busy, notify)
+  useEffect(() => {
+    if (
+      running?.remote === 'accepted' &&
+      !requiresPage &&
+      !library &&
+      !document.querySelector('dialog[open]')
+    )
+      viewer.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [running?.id, running?.remote, requiresPage])
+
   const failure = q.failure,
     setFailure = q.fail
   const mode = pro && chat
@@ -215,14 +251,14 @@ export default function App(session: SessionProps) {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     prefs.set(storageKeys.theme, dark ? 'dark' : 'light')
   }, [dark])
-  useEffect(() => {
+  async function refreshGallery() {
     const version = galleryEpoch.current
-    readGallery()
-      .then((rows) => {
-        if (version === galleryEpoch.current)
-          setItems((prev) => [...prev, ...rows.filter((r) => !prev.some((v) => v.id === r.id))])
-      })
-      .catch(() => setStorageIssue(tr('无法读取本机作品库，请检查浏览器存储权限。')))
+    const rows = await readGallery()
+    if (version === galleryEpoch.current)
+      setItems((prev) => [...prev, ...rows.filter((r) => !prev.some((v) => v.id === r.id))])
+  }
+  useEffect(() => {
+    void refreshGallery().catch(() => setStorageIssue(tr('无法读取本机作品库，请检查浏览器存储权限。')))
   }, [])
   useEffect(() => {
     if (!prefs.set(storageKeys.settings, JSON.stringify({ ...draft.settings, store: false })))
@@ -247,14 +283,14 @@ export default function App(session: SessionProps) {
     }
   }, [])
   useEffect(() => {
-    if (!allPending.length) return
+    if (!requiresPage) return
     const guard = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       e.returnValue = true
     }
     window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)
-  }, [allPending.length])
+  }, [requiresPage])
   async function clearAll() {
     if (allPending.length) return notify(tr('请先停止或移除队列中的任务'))
     if (
@@ -447,14 +483,16 @@ export default function App(session: SessionProps) {
     choose(a.id)
     focusPrompt()
   }
-  async function complete(job: Job, response: Result) {
+  async function complete(job: Job, response: Result, ticket?: Ticket) {
     const version = galleryEpoch.current
     const d = job.draft,
       created = Date.now(),
       settings = d.settings,
       results: Artwork[] = []
     let failed = response.failed
+    const expected = settings.n - (ticket?.omitted?.length ?? 0)
     for (const [i, original] of response.files.entries()) {
+      if (ticket?.omitted?.includes(job.id + '-' + i)) continue
       try {
         let blob = await staticImage(original)
         let strict = false
@@ -466,11 +504,17 @@ export default function App(session: SessionProps) {
             setStorageIssue(tr('输出尺寸或格式不匹配，无法合成未选区域。已保留 API 原图。'))
           }
         results.push({
-          id: crypto.randomUUID(),
+          id: ticket ? job.id + '-' + i : crypto.randomUUID(),
           created: created - i,
           prompt: d.prompt.trim(),
           settings,
-          edited: !!(d.images.length || d.references?.length || d.previous_request_id || job.parentId),
+          edited: !!(
+            job.edited ||
+            d.images.length ||
+            d.references?.length ||
+            d.previous_request_id ||
+            job.parentId
+          ),
           blob,
           rawSvg: original.type === 'image/svg+xml' ? original : undefined,
           starred: false,
@@ -494,9 +538,11 @@ export default function App(session: SessionProps) {
     }
     if (version !== galleryEpoch.current) return []
     if (!results.length) throw new Error(tr('未取得可显示的成图，请先核对用量。'))
-    setItems((prev) => [...results, ...prev])
+    setItems((prev) => [...results, ...prev.filter((item) => !results.some((a) => a.id === item.id))])
     setSelected(results[0].id)
-    if (job.conversation) {
+    if (job.restored && !library && !document.querySelector('dialog[open]'))
+      requestAnimationFrame(() => viewer.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+    if (job.conversation && !job.restored) {
       const item = results[0]
       setTurns((prev) => [
         ...prev.map((t) => ({ ...t, image: undefined })),
@@ -520,20 +566,45 @@ export default function App(session: SessionProps) {
     }
     if (keep && savePreference.current) {
       try {
-        const thumbs = await saveGallery(results)
+        const completeTicket = failed === response.failed ? ticket : undefined
+        const thumbs = await saveGallery(results, false, completeTicket)
+        if (completeTicket) {
+          void acknowledge(completeTicket)
+          if (version === galleryEpoch.current)
+            notify(tr('后台生成完成，已将 {0} 张图片保存到作品库。', results.length))
+        }
         if (version === galleryEpoch.current)
           setItems((prev) => prev.map((a) => (thumbs.has(a.id) ? { ...a, ...thumbs.get(a.id) } : a)))
       } catch {
+        if (ticket) {
+          // Another tab may already have committed these deterministic IDs.
+          const record = await readTicket(job.id).catch(() => undefined)
+          if (
+            record?.saved ||
+            (!record &&
+              (await readGallery()
+                .then((rows) => results.every((r) => rows.some((a) => a.id === r.id)))
+                .catch(() => false)))
+          )
+            return results.map((r) => r.id)
+        }
         setUnsaved((prev) => [...prev, ...results.map((r) => r.id)])
-        setStorageIssue(tr('作品只在本页保留，请下载原图，检查存储空间或解锁作品库。'))
+        setStorageIssue(
+          ticket
+            ? tr('暂未写入作品库。请先下载原图，释放空间或解锁作品库后，在提交 24 小时内返回取回。')
+            : tr('作品只在本页保留，请下载原图，检查存储空间或解锁作品库。'),
+        )
       }
-    } else setUnsaved((prev) => [...prev, ...results.map((r) => r.id)])
-    if (failed || results.length < settings.n)
+    } else {
+      setUnsaved((prev) => [...prev, ...results.map((r) => r.id)])
+      if (ticket) notify(tr('本机保存已关闭。请及时下载，临时结果在提交 24 小时后到期。'))
+    }
+    if (failed || results.length < expected)
       notify(
         tr('本批保留 ') +
           results.length +
           tr(' 张，另有 ') +
-          Math.max(failed, settings.n - results.length) +
+          Math.max(failed, expected - results.length) +
           tr(' 张未返回或无法读取。'),
       )
     return results.map((a) => a.id)
@@ -605,14 +676,12 @@ export default function App(session: SessionProps) {
     setItems((prev) => prev.map((item) => (item.id === a.id ? next : item)))
   }
   async function remove(a: Artwork) {
-    if (!unsaved.includes(a.id)) {
-      try {
-        await deleteGallery([a.id])
-      } catch {
-        setDeleting(undefined)
-        notify(tr('删除失败，请检查存储权限'))
-        return
-      }
+    try {
+      await removeWorks([a], unsaved)
+    } catch {
+      setDeleting(undefined)
+      notify(tr('删除失败，请检查存储权限'))
+      return
     }
     setItems((prev) => prev.filter((item) => item.id !== a.id))
     if (a.id === selected) {
@@ -662,10 +731,7 @@ export default function App(session: SessionProps) {
             {tr('继续编辑')}
           </button>
         )}
-        <button className="primary" onClick={() => download(item)}>
-          <Download />
-          {tr('下载')}
-        </button>
+        <SaveActions item={item} />
       </div>
     )
   }
@@ -677,7 +743,11 @@ export default function App(session: SessionProps) {
   }
   const metadata = current && (
     <span className="muted" aria-live="polite">
-      {unsaved.includes(current.id) ? tr('仅本页 · ') : ''}
+      {unsaved.includes(current.id)
+        ? isTemporaryResult(current)
+          ? tr('未保存') + ' · '
+          : tr('仅本页 · ')
+        : ''}
       {imageInfo(current, measured?.id === current.id ? measured.size : undefined)}
       {current.batchCost !== undefined ? tr(' · 本批约 ') + dollars(current.batchCost) : ''}
     </span>
@@ -772,7 +842,7 @@ export default function App(session: SessionProps) {
         </div>
       )}
       <main className="container">
-        {!library && (pro || allPending.length > 0 || q.paused) && (
+        {!library && (pro || allPending.length > 0 || q.paused || q.jobs.some((j) => j.resumable)) && (
           <div className="row between wrap wk-bar">
             {pro && (
               <div className="wk-tabs">
@@ -809,6 +879,7 @@ export default function App(session: SessionProps) {
         <div className="workspace" hidden={library}>
           <Composer
             publicSite={open}
+            background={background}
             busy={!!chatPending}
             pro={pro}
             chat={mode}
@@ -974,7 +1045,14 @@ export default function App(session: SessionProps) {
               </div>
             )}
             {busy ? (
-              <Waiting key={running.id} job={running} stop={() => q.stop(running.id)} />
+              <Waiting
+                key={running.id}
+                job={running}
+                remaining={allPending.some(
+                  (j) => j.id !== running.id && j.remote !== 'accepted' && j.remote !== 'receiving',
+                )}
+                stop={() => q.stop(running.id)}
+              />
             ) : (
               <>
                 <div className={'stage' + (current ? ' output' : ' sample')}>
@@ -1042,6 +1120,7 @@ export default function App(session: SessionProps) {
 
         {library && (
           <Library
+            background={background}
             items={items}
             setItems={setItems}
             keep={keep}
@@ -1104,7 +1183,16 @@ export default function App(session: SessionProps) {
         )}
       </Suspense>
       {panel === 'series' && (
-        <Series draft={draft} submit={(list) => submit(list, true)} close={() => show(undefined)} />
+        <Series
+          background={background}
+          draft={
+            background
+              ? { ...draft, settings: { ...draft.settings, stream: false, partial_images: 0 } }
+              : draft
+          }
+          submit={(list) => submit(list, true)}
+          close={() => show(undefined)}
+        />
       )}
       {panel === 'tasks' && (
         <Tasks
@@ -1182,6 +1270,16 @@ export default function App(session: SessionProps) {
       {settingsOpen && (
         <AccountSettings
           {...session}
+          background={background}
+          awake={awake}
+          setBackground={(v) => {
+            setBackground(v)
+            writeLocal('background', v)
+          }}
+          setAwake={(v) => {
+            setAwake(v)
+            writeLocal('awake', v)
+          }}
           pending={!!allPending.length}
           clearAll={clearAll}
           close={() => setSettingsOpen(false)}

@@ -727,6 +727,7 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
   }, [])
   useEffect(() => {
     function keys(e: KeyboardEvent) {
+      if (document.querySelectorAll('dialog[open]').length > 1) return
       if ((e.target as HTMLElement).matches('input,textarea,select') || e.metaKey || e.ctrlKey) return
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
