@@ -105,11 +105,11 @@ async function exercise(width) {
     await page.getByRole('link', { name: 'Continue with GitHub' }).waitFor()
     assert.equal(await page.locator('input[name="password"]').count(), 0)
     for (const [id, localized] of [
-      ['en', '8 Han characters'],
-      ['zh-CN', '8 个汉字'],
-      ['zh-TW', '8 個漢字'],
-      ['ja', '漢字を 8 字'],
-      ['es', '8 caracteres chinos'],
+      ['en', '8 Han characters, punctuation marks'],
+      ['zh-CN', '全角符号合计至少 8 个'],
+      ['zh-TW', '全形符號合計至少 8 個'],
+      ['ja', '全角記号の合計が 8 文字'],
+      ['es', 'sumar 8 entre caracteres chinos'],
     ]) {
       await switchTo(id)
       await page.getByText(localized, { exact: false }).waitFor()
@@ -121,7 +121,7 @@ async function exercise(width) {
     await page.getByLabel('Access password', { exact: true }).fill('𠀀'.repeat(257))
     await page.getByRole('button', { name: 'Open studio' }).click()
     await page.getByText('The access password can have at most 256 characters.').waitFor()
-    await page.getByLabel('Access password', { exact: true }).fill('wrong')
+    await page.getByLabel('Access password', { exact: true }).fill(password.normalize('NFKC'))
     await page.getByRole('button', { name: 'Open studio' }).click()
     await page.getByText('Incorrect password. Try again.', { exact: true }).waitFor()
     await switchTo('es')

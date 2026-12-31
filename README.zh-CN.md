@@ -12,10 +12,10 @@
 
 **推荐使用密码保护。** 点击下方按钮创建自己的副本，在 Vercel 填写两个变量。
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ACCESS_PASSWORD&envDescription=%E5%A1%AB%E5%86%99%20OpenAI%20%E9%A1%B9%E7%9B%AE%E5%AF%86%E9%92%A5%E5%92%8C%E7%8B%AC%E7%AB%8B%E7%9A%84%E8%AE%BF%E9%97%AE%E5%AF%86%E7%A0%81%E3%80%82%E5%AF%86%E7%A0%81%E8%87%B3%E5%B0%91%2012%20%E4%B8%AA%E5%AD%97%E7%AC%A6%E6%88%96%E5%8C%85%E5%90%AB%E8%87%B3%E5%B0%91%208%20%E4%B8%AA%E6%B1%89%E5%AD%97%EF%BC%8C%E6%9C%80%E9%95%BF%20256%20%E4%B8%AA%E5%AD%97%E7%AC%A6%E3%80%82&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.zh-CN.md%23%E7%8E%AF%E5%A2%83%E5%8F%98%E9%87%8F)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ACCESS_PASSWORD&envDescription=%E5%A1%AB%E5%86%99%20OpenAI%20%E9%A1%B9%E7%9B%AE%E5%AF%86%E9%92%A5%E5%92%8C%E7%8B%AC%E7%AB%8B%E5%AF%86%E7%A0%81%E3%80%82%E5%AF%86%E7%A0%81%E4%B8%BA%2012%20%E8%87%B3%20256%20%E4%B8%AA%E5%AD%97%E7%AC%A6%E3%80%82%E5%90%AB%E6%B1%89%E5%AD%97%E6%97%B6%EF%BC%8C%E6%B1%89%E5%AD%97%E3%80%81%E6%A0%87%E7%82%B9%E5%92%8C%E5%85%A8%E8%A7%92%E7%AC%A6%E5%8F%B7%E5%90%88%E8%AE%A1%E6%BB%A1%208%20%E4%B8%AA%E4%B9%9F%E5%8F%AF%E3%80%82&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.zh-CN.md%23%E7%8E%AF%E5%A2%83%E5%8F%98%E9%87%8F)
 
 1. 在 OpenAI 创建[专用项目密钥](https://platform.openai.com/api-keys)，授予图片生成和编辑权限。先确认[所属组织和可用额度](https://platform.openai.com/settings/organization/billing/credit-grants)。
-2. 将密钥填入 `OPENAI_API_KEY`，另外给 `ACCESS_PASSWORD` 设置独立且难猜的密码。密码至少 12 个字符，或包含至少 8 个汉字，总长度不超过 256 个字符。请勿将两者写入代码、Git 或 `VITE_*` 变量。
+2. 将密钥填入 `OPENAI_API_KEY`，另外给 `ACCESS_PASSWORD` 设置独立且难猜的密码。密码至少 12 个字符。含有汉字时，汉字、标点和全角符号合计达到 8 个即可。总长度不超过 256 个字符。请勿将两者写入代码、Git 或 `VITE_*` 变量。
 3. 部署完成后打开自己的站点，用密码登录。在「设置 → 检测连接」可以检查模型列表。这一步需要读取模型的权限，不会生成图片，也不能确认实际生图权限或余额。
 4. 建议先选 1024 × 1024、低画质、1 张，完成后到 [Usage](https://platform.openai.com/usage) 核对项目用量。
 
@@ -56,7 +56,7 @@
 
 密码和 GitHub 登录分别校验。密码不符合要求时，配置有效的 GitHub 登录仍可使用。私人站点没有任何有效的登录方式时会保持锁定。公开访问与登录凭据同时配置时，即使凭据无效，也不会开放访问。
 
-`ACCESS_PASSWORD` 需填单行文本，按 Unicode 码点计数，生僻汉字也只算一个。首尾空格不计入最低长度，登录时仍需逐字匹配，建议不要添加首尾空格。在 Production 环境保存修改后，重新部署即可生效。
+`ACCESS_PASSWORD` 需填单行文本，按 Unicode 码点计数，生僻汉字也只算一个。登录时要区分全角和半角，例如「！」和「!」是不同的字符。首尾空格不计入最低长度，登录时仍需逐字匹配，建议不要添加首尾空格。在 Production 环境保存修改后，重新部署即可生效。
 
 ### GitHub 登录
 

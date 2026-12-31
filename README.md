@@ -12,10 +12,10 @@ A self-hosted studio for GPT Image 2.6. Generate 4K images, edit with references
 
 **Password protection is recommended.** This button creates your own copy and asks for two values.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ACCESS_PASSWORD&envDescription=Use%20your%20project%20API%20key%20and%20a%20separate%20password%20%2812%2B%20characters%20or%20at%20least%208%20Han%20characters%2C%20up%20to%20256%20total%29.&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.md%23environment-variables)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ACCESS_PASSWORD&envDescription=Use%20a%20separate%20password%20of%2012%E2%80%93256%20characters.%20With%20Han%20characters%2C%208%20Han%20characters%2C%20punctuation%20marks%20and%20fullwidth%20symbols%20combined%20also%20qualify.&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.md%23environment-variables)
 
 1. Create a dedicated [OpenAI project key](https://platform.openai.com/api-keys) with image generation and editing access. Check the [organization and available credits](https://platform.openai.com/settings/organization/billing/credit-grants).
-2. Enter it as `OPENAI_API_KEY` in Vercel. Set `ACCESS_PASSWORD` to a separate, hard-to-guess password. Use at least 12 characters or include at least 8 Han characters, up to 256 characters total. Keep both out of Git, browser code and `VITE_*` variables.
+2. Enter it as `OPENAI_API_KEY` in Vercel. Set `ACCESS_PASSWORD` to a separate, hard-to-guess password. Use at least 12 characters. If the password contains at least one Han character, a combined total of 8 Han characters, punctuation marks and fullwidth symbols also qualifies. The maximum is 256 characters. Keep both out of Git, browser code and `VITE_*` variables.
 3. Deploy, open the new site and sign in. Under **Settings → Test connection**, you can check the model list without generating an image. This optional check requires model read access and cannot verify billing or image permissions.
 4. Start with one low-quality 1024 × 1024 image. Review [project usage](https://platform.openai.com/usage) after your first request.
 
@@ -56,7 +56,7 @@ Use **Vercel → Project → Settings → Environment Variables**. Use [Secret](
 
 Each login method is checked independently. If a password is invalid, a configured GitHub login still works. With no valid login the private site stays locked. Public access always conflicts with sign-in credentials, including invalid ones.
 
-Use a single line for `ACCESS_PASSWORD`. Each Unicode code point counts once, including supplementary Han characters. Outer whitespace does not count toward the minimum, but the exact password must match, including spaces. Avoid leading and trailing spaces. Save it in Production and redeploy.
+Use a single line for `ACCESS_PASSWORD`. Each Unicode code point counts once, including supplementary Han characters. Fullwidth and halfwidth punctuation must match exactly. Outer whitespace does not count toward the minimum, but the exact password must match, including spaces. Avoid leading and trailing spaces. Save it in Production and redeploy.
 
 ### GitHub sign-in
 

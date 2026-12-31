@@ -25,7 +25,7 @@
   "或": "or",
   "使用 GitHub 登录": "Continue with GitHub",
   "仅限获得授权的用户访问": "Access is limited to authorized users.",
-  "密码登录已停用。请将 ACCESS_PASSWORD 设为至少 12 个字符或包含至少 8 个汉字，最长 256 个字符，然后重新部署。": "Password sign-in is disabled. Set ACCESS_PASSWORD to at least 12 characters or include at least 8 Han characters. The maximum is 256 characters. Redeploy to apply the change.",
+  "密码登录已停用。ACCESS_PASSWORD 至少需要 12 个字符。含汉字时，汉字、标点和全角符号合计至少 8 个即可。上限为 256 个字符。修改后请重新部署。": "Password sign-in is disabled. Use at least 12 characters for ACCESS_PASSWORD. If it contains Han characters, a total of 8 Han characters, punctuation marks and fullwidth symbols is enough. The limit is 256 characters. Redeploy after saving.",
   "密码登录已停用。请为 ACCESS_PASSWORD 设置独立的单行密码，不能使用 API 密钥，然后重新部署。": "Password sign-in is disabled. Set ACCESS_PASSWORD to a separate, single-line password and redeploy. Never use your API key.",
   "GitHub 登录配置不完整。请检查 GitHub 凭据、用户编号和站点地址后重新部署。": "GitHub sign-in is unavailable. Check the GitHub credentials, numeric user ID and site URL, then redeploy.",
   "公开访问和登录配置冲突。请关闭公开访问或移除登录凭据后重新部署。": "Public access conflicts with sign-in credentials. Disable public access or remove the sign-in credentials, then redeploy.",

@@ -104,9 +104,32 @@ test('password sign-in accepts eight Han characters, counts code points and pres
   }
 })
 
+test('Han passwords count punctuation and fullwidth symbols without changing the submitted text', async () => {
+  for (const [value, alternate] of [
+    ['本地登录测试！？', '本地登录测试!?'],
+    ['「测试专用口令」', '『测试专用口令』'],
+    ['测试用，口令。甲', '测试用,口令.甲'],
+    ['全角符号测试～＋', '全角符号测试~+'],
+    ['𠀀'.repeat(7) + '！', '𠀀'.repeat(7) + '!'],
+  ]) {
+    for (const other of [{}, github]) {
+      const cfg = { ...env, ...other, ACCESS_PASSWORD: value }
+      const state = await (await auth(get(), cfg, noExternal)).json()
+      assert.equal(state.password, true)
+      assert.equal(state.setupIssue, undefined)
+      assert.equal((await auth(loginRequest(alternate), cfg, noExternal)).status, 401)
+      assert.equal((await auth(loginRequest(value), cfg, noExternal)).status, 200)
+    }
+  }
+})
+
 test('a disabled password is never accepted or treated as a public opt-in, even if GitHub works', async () => {
   for (const value of [
     '密'.repeat(7),
+    '中文口令短！？',
+    '！'.repeat(8),
+    '密'.repeat(7) + '　',
+    '密'.repeat(7) + '９',
     '𠀀'.repeat(7),
     '密'.repeat(7) + 'abcd',
     'a'.repeat(11) + ' ',

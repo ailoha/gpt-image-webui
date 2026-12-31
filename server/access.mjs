@@ -40,8 +40,13 @@ function passwordIssue(value, key) {
   if (!value.isWellFormed() || /[\r\n]/.test(value) || /^sk-/i.test(trimmed) || (key && trimmed === key))
     return 'password_invalid'
   if (Array.from(value).length > 256) return 'password_length'
-  if (Array.from(trimmed).length < 12 && (trimmed.match(/\p{Script=Han}/gu)?.length ?? 0) < 8)
-    return 'password_length'
+  if (Array.from(trimmed).length >= 12) return
+
+  // Chinese input methods also use fullwidth symbols such as ～ and ＋, which
+  // Unicode classifies as symbols rather than punctuation. Count each once.
+  if (!/\p{Script=Han}/u.test(trimmed)) return 'password_length'
+  const units = trimmed.match(/[\p{Script=Han}\p{Punctuation}[\p{Symbol}&&[\uFF00-\uFFEF]]]/gv)
+  if (!units || units.length < 8) return 'password_length'
 }
 
 export function config(req, env = process.env) {

@@ -4,7 +4,7 @@ import { localApi } from '../server/local.mjs'
 import assert from 'node:assert/strict'
 
 export const secret = 'mock-server-token-not-a-real-key'
-export const password = '测试口令仅供验证'
+export const password = '本地登录测试！？'
 const mocks = new Map()
 
 // Tests don't read .env. Real HTTP requests go through the local adapter and the

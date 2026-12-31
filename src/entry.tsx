@@ -45,7 +45,7 @@ function setupMessage(issue: Access['setupIssue']) {
   switch (issue) {
     case 'password_length':
       return tr(
-        '密码登录已停用。请将 ACCESS_PASSWORD 设为至少 12 个字符或包含至少 8 个汉字，最长 256 个字符，然后重新部署。',
+        '密码登录已停用。ACCESS_PASSWORD 至少需要 12 个字符。含汉字时，汉字、标点和全角符号合计至少 8 个即可。上限为 256 个字符。修改后请重新部署。',
       )
     case 'password_invalid':
       return tr(
