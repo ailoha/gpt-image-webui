@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "GPT Image 2.6 图像生成与编辑工作台",
-  "homepage": "https://gpt-image-webui-ailoha.vercel.app",
+  "homepage": "https://gpt-image.ailoha.com",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ailoha/gpt-image-webui.git"
@@ -19,7 +19,8 @@
     "test:portfolio": "node tests/portfolio.mjs",
     "test:conversation": "node tests/conversation.mjs",
     "test:workspace": "node tests/workspace.mjs",
-    "test:ui": "npm run test:browser && npm run test:editor && npm run test:portfolio && npm run test:conversation && npm run test:workspace",
+    "test:languages": "node tests/languages.mjs",
+    "test:ui": "npm run test:browser && npm run test:editor && npm run test:portfolio && npm run test:conversation && npm run test:workspace && npm run test:languages",
     "check": "npm test && npm run build && npm run test:ui"
   },
   "dependencies": {

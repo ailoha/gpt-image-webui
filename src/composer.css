@@ -171,3 +171,27 @@
   color: var(--purple);
   font-weight: 550;
 }
+
+.resolution {
+  container-type: inline-size;
+}
+@container (max-width: 400px) {
+  .resRow:lang(en),
+  .resRow:lang(es),
+  .resRow:lang(ja) {
+    flex-wrap: wrap;
+  }
+  .resRow:lang(en) > .row,
+  .resRow:lang(es) > .row,
+  .resRow:lang(ja) > .row {
+    flex-basis: 100%;
+  }
+}
+@container (max-width: 308px) {
+  .resRow {
+    flex-wrap: wrap;
+  }
+  .resRow > .row {
+    flex-basis: 100%;
+  }
+}

@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import { useState, useRef, useEffect, type ReactNode } from 'react'
 import {
   ChevronUp,
@@ -29,18 +30,19 @@ type Props = {
   active: boolean
   pro?: boolean
   chat?: boolean
+  publicSite?: boolean
   pickReferences?: () => void
   children: ReactNode
   firstSize?: string
 }
 export function sourceName(ref: Reference) {
   if (typeof ref !== 'string') return ref.name
-  if (ref.startsWith('data:')) return 'Base64 图片'
+  if (ref.startsWith('data:')) return tr('Base64 图片')
   if (ref.startsWith('file-')) return ref
   try {
     return new URL(ref).hostname
   } catch {
-    return '远程图片'
+    return tr('远程图片')
   }
 }
 export function useDimensions(file?: Reference) {
@@ -84,7 +86,7 @@ function Preview({ src, n }: { src: Reference; n: number }) {
       {local || src.startsWith('data:') ? (
         <Picture
           src={src}
-          alt={'参考图 ' + n}
+          alt={tr('参考图 ') + n}
           onLoad={(e) => setSize(e.currentTarget.naturalWidth + ' × ' + e.currentTarget.naturalHeight)}
         />
       ) : (
@@ -94,14 +96,14 @@ function Preview({ src, n }: { src: Reference; n: number }) {
       )}
       <div className="refName">
         <b>
-          {n === 1 ? '首图' : '图 ' + n} · {sourceName(src)}
+          {n === 1 ? tr('首图') : tr('图 ') + n} · {sourceName(src)}
         </b>
         <small>
           {local || src.startsWith('data:') ? size : ''}{' '}
           {local
             ? ' · ' + (src.size / 1e6).toFixed(2) + ' MB'
             : !src.startsWith('data:')
-              ? '由 OpenAI 在提交时读取'
+              ? tr('由 OpenAI 在提交时读取')
               : ''}
         </small>
       </div>
@@ -117,6 +119,7 @@ export function References({
   active,
   pro,
   chat,
+  publicSite,
   pickReferences,
   children,
   firstSize,
@@ -151,10 +154,10 @@ export function References({
   const diagram = !!(markup || mask || state || prior)
   const report = (msg: string) => (open ? setError(msg) : notify(msg))
   function update(next: Reference[], newRoles: string[]) {
-    if (next.length > max) return report('最多可添加 ' + max + ' 张参考图。')
+    if (next.length > max) return report(tr('最多可添加 ') + max + tr(' 张参考图。'))
     const local = next.filter((f) => typeof f !== 'string')
     const changed = first !== next[0]
-    if (changed && diagram && !confirm('更换首图会移除关联的图层和连续编辑状态，确定继续吗？')) return
+    if (changed && diagram && !confirm(tr('更换首图会移除关联的图层和连续编辑状态，确定继续吗？'))) return
     change({
       images: local,
       references: local.length === next.length ? undefined : next,
@@ -173,7 +176,7 @@ export function References({
   function add(files: File[], i?: number) {
     if (!files.length || busy) return
     if (files.some((f) => !isRaster(f) || !f.size || f.size >= 50_000_000))
-      return report('请添加小于 50 MB 的 PNG、JPEG 或 WebP 图片')
+      return report(tr('请添加小于 50 MB 的 PNG、JPEG 或 WebP 图片'))
     if (i !== undefined)
       return update(
         refs.map((f, j) => (j === i ? files[0] : f)),
@@ -209,7 +212,7 @@ export function References({
       for (const ref of refs) cleaned.push(typeof ref === 'string' ? ref : await metadataFree(ref, edge))
       update(cleaned, roles)
     } catch {
-      setError('无法重编码图片，请缩小输出尺寸或检查文件。')
+      setError(tr('无法重编码图片，请缩小输出尺寸或检查文件。'))
     } finally {
       setWorking(false)
     }
@@ -274,19 +277,19 @@ export function References({
               <div key={i} {...dragEvents(i)}>
                 <button
                   className="refThumb"
-                  aria-label={'管理参考图 ' + (i + 1)}
+                  aria-label={tr('管理参考图 ') + (i + 1)}
                   type="button"
                   onClick={() => setOpen(true)}
                 >
                   {typeof f !== 'string' || f.startsWith('data:') ? (
-                    <Picture src={f} alt={'参考图 ' + (i + 1)} />
+                    <Picture src={f} alt={tr('参考图 ') + (i + 1)} />
                   ) : (
                     <Link2 />
                   )}
                   {!i && markup && <Picture src={markup} className="overlay" />}
                   <b>{i + 1}</b>
                 </button>
-                <button aria-label={'移除参考图 ' + (i + 1)} type="button" onClick={() => remove(i)}>
+                <button aria-label={tr('移除参考图 ') + (i + 1)} type="button" onClick={() => remove(i)}>
                   <X />
                 </button>
               </div>
@@ -310,20 +313,21 @@ export function References({
               <button
                 type="button"
                 className="addRef"
-                title="选择、拖放或粘贴图片，每张小于 50 MB"
+                title={tr('选择、拖放或粘贴图片，每张小于 50 MB')}
                 onClick={() => picker.current?.click()}
               >
                 <ImagePlus />
-                参考图{refs.length ? ' ' + refs.length : ''}
+                {tr('参考图')}
+                {refs.length ? ' ' + refs.length : ''}
               </button>
               {(pro || refs.length > 0 || pickReferences) && (
                 <button
                   type="button"
                   className="link"
-                  aria-label="管理参考图"
+                  aria-label={tr('管理参考图')}
                   onClick={() => setOpen(true)}
                 >
-                  {refs.length ? '管理' : '更多来源'}
+                  {refs.length ? tr('管理') : tr('更多来源')}
                 </button>
               )}
             </div>
@@ -336,13 +340,13 @@ export function References({
           {!chat && !mask && (
             <button type="button" className="link" onClick={() => setDrawing('markup')}>
               <PenLine />
-              {markup ? '修改标注' : '标注首图'}
+              {markup ? tr('修改标注') : tr('标注首图')}
             </button>
           )}
           {(pro || mask) && !markup && s.output_format !== 'gif' && (
             <button type="button" className="link" onClick={() => setDrawing('mask')}>
               <Brush />
-              {mask ? '修改遮罩' : '局部重绘'}
+              {mask ? tr('修改遮罩') : tr('局部重绘')}
             </button>
           )}
           {(mask || markup) && (
@@ -351,7 +355,7 @@ export function References({
               type="button"
               onClick={() => change({ mask: undefined, markup: undefined, strictMask: false })}
             >
-              移除图层
+              {tr('移除图层')}
             </button>
           )}
         </div>
@@ -364,7 +368,7 @@ export function References({
               hidden
               accept="image/png"
               ref={remoteLayer}
-              aria-label="上传远程首图的 PNG 图层"
+              aria-label={tr('上传远程首图的 PNG 图层')}
               onChange={(e) => {
                 const file = e.target.files?.[0]
                 e.target.value = ''
@@ -375,7 +379,7 @@ export function References({
                   !file.size ||
                   file.size >= (isMask ? 4_000_000 : 50_000_000)
                 ) {
-                  notify('请上传小于 ' + (isMask ? '4' : '50') + ' MB 的透明 PNG。')
+                  notify(tr('请上传小于 ') + (isMask ? '4' : '50') + tr(' MB 的透明 PNG。'))
                   return
                 }
                 change({
@@ -394,7 +398,7 @@ export function References({
                 }}
               >
                 <PenLine />
-                {markup ? '替换标注' : '导入标注'}
+                {markup ? tr('替换标注') : tr('导入标注')}
               </button>
             )}
             {s.output_format !== 'gif' && !markup && (
@@ -406,7 +410,7 @@ export function References({
                 }}
               >
                 <Brush />
-                {mask ? '替换遮罩' : '导入遮罩'}
+                {mask ? tr('替换遮罩') : tr('导入遮罩')}
               </button>
             )}
             {(mask || markup) && (
@@ -414,14 +418,14 @@ export function References({
                 className="link muted"
                 onClick={() => change({ mask: undefined, markup: undefined, strictMask: false })}
               >
-                移除图层
+                {tr('移除图层')}
               </button>
             )}
           </div>
-          <small className="muted">远程首图支持导入同尺寸的透明 PNG，尺寸由 API 校验。</small>
+          <small className="muted">{tr('远程首图支持导入同尺寸的透明 PNG，尺寸由 API 校验。')}</small>
         </div>
       )}
-      {markup && <small className="muted">请在提示词中说明标记区域的改动，并要求去掉笔迹。</small>}
+      {markup && <small className="muted">{tr('请在提示词中说明标记区域的改动，并要求去掉笔迹。')}</small>}
       {mask && available && (
         <div className="group refStrict">
           <label className="row">
@@ -437,12 +441,12 @@ export function References({
                 })
               }
             />
-            严格保留未选区域
+            {tr('严格保留未选区域')}
           </label>
           <small className="muted">
             {legal
-              ? '选中后以首图尺寸生成 PNG，在本地合成，羽化边缘会混合原图与成图。'
-              : '首图尺寸需符合静态图 API 限制才能启用本地合成。'}
+              ? tr('选中后以首图尺寸生成 PNG，在本地合成，羽化边缘会混合原图与成图。')
+              : tr('首图尺寸需符合静态图 API 限制才能启用本地合成。')}
           </small>
         </div>
       )}
@@ -464,7 +468,7 @@ export function References({
       )}
       {open && (
         <Modal
-          title="参考图管理"
+          title={tr('参考图管理')}
           onClose={() => {
             if (!working) {
               setOpen(false)
@@ -496,7 +500,7 @@ export function References({
                 }}
               >
                 <ImagePlus />
-                本地图片
+                {tr('本地图片')}
               </button>
               {pickReferences && (
                 <button
@@ -508,21 +512,21 @@ export function References({
                   }}
                 >
                   <Images />
-                  从作品库选择
+                  {tr('从作品库选择')}
                 </button>
               )}
               <span className="muted">
                 {refs.length} / {max}
               </span>
             </div>
-            {pro && (
+            {pro && !publicSite && (
               <div className="group">
                 <div className="row">
                   <input
                     type="text"
                     autoComplete="off"
-                    aria-label="远程参考图"
-                    placeholder="HTTPS 网址、file- ID 或 Base64 图片"
+                    aria-label={tr('远程参考图')}
+                    placeholder={tr('HTTPS 网址、file- ID 或 Base64 图片')}
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -533,20 +537,20 @@ export function References({
                     }}
                   />
                   <button type="button" className="secondary" onClick={loadRemote}>
-                    添加
+                    {tr('添加')}
                   </button>
                 </div>
                 <small className="muted">
-                  网址或 ID 由 OpenAI 读取。需要绘制图层时，请将本地文件放在首位。
+                  {tr('网址或 ID 由 OpenAI 读取。需要绘制图层时，请将本地文件放在首位。')}
                 </small>
               </div>
             )}
             {!!refs.length && (
               <>
                 <div className="row between">
-                  <small className="muted">可拖动排序，图层作用于首图。</small>
+                  <small className="muted">{tr('可拖动排序，图层作用于首图。')}</small>
                   <button className="link danger" onClick={() => update([], [])}>
-                    清空全部
+                    {tr('清空全部')}
                   </button>
                 </div>
                 <div className="refList">
@@ -557,7 +561,7 @@ export function References({
                         <button
                           className="refView"
                           disabled={typeof ref === 'string' && !ref.startsWith('data:')}
-                          title="放大查看"
+                          title={tr('放大查看')}
                           onClick={() => setPreview(ref)}
                         >
                           <Preview src={ref} n={i + 1} />
@@ -565,7 +569,7 @@ export function References({
                         <button
                           type="button"
                           className="icon"
-                          aria-label={'删除第 ' + (i + 1) + ' 张'}
+                          aria-label={tr('删除第 {0} 张', i + 1)}
                           onClick={() => remove(i)}
                         >
                           <X />
@@ -574,8 +578,8 @@ export function References({
                       <div className="row wrap">
                         <input
                           className="fill"
-                          aria-label={'图 ' + (i + 1) + ' 用途'}
-                          placeholder="用途，如仅参考构图"
+                          aria-label={tr('图 {0} 用途', i + 1)}
+                          placeholder={tr('用途，如仅参考构图')}
                           maxLength={220}
                           value={roles[i]}
                           onChange={(e) => {
@@ -588,7 +592,7 @@ export function References({
                             type="button"
                             className="icon"
                             disabled={!i}
-                            title="设为首图"
+                            title={tr('设为首图')}
                             onClick={() => move(i, 0)}
                           >
                             <ChevronsUp />
@@ -597,7 +601,7 @@ export function References({
                             type="button"
                             className="icon"
                             disabled={!i}
-                            title="上移"
+                            title={tr('上移')}
                             onClick={() => move(i, i - 1)}
                           >
                             <ChevronUp />
@@ -606,7 +610,7 @@ export function References({
                             type="button"
                             className="icon"
                             disabled={i === refs.length - 1}
-                            title="下移"
+                            title={tr('下移')}
                             onClick={() => move(i, i + 1)}
                           >
                             <ChevronDown />
@@ -614,7 +618,7 @@ export function References({
                           <button
                             type="button"
                             className="icon"
-                            title="替换"
+                            title={tr('替换')}
                             onClick={() => {
                               replace.current = i
                               managerPicker.current?.click()
@@ -629,27 +633,29 @@ export function References({
                 </div>
                 {images.length > 0 && !state && (
                   <details>
-                    <summary>移除照片元数据与缩小图片</summary>
+                    <summary>{tr('移除照片元数据与缩小图片')}</summary>
                     <p className="muted">
-                      在本页重编码全部本地参考图，去除 EXIF
-                      等信息。像素和文件体积可能变化，动画只留首帧。原文件不受影响。
+                      {tr(
+                        '在本页重编码全部本地参考图，去除 EXIF 等信息。像素和文件体积可能变化，动画只留首帧。原文件不受影响。',
+                      )}
                     </p>
                     <div className="row">
                       <select
-                        aria-label="清理参考图尺寸"
+                        aria-label={tr('清理参考图尺寸')}
                         value={edge}
                         onChange={(e) => setEdge(+e.target.value)}
                       >
-                        <option value="0">原尺寸</option>
+                        <option value="0">{tr('原尺寸')}</option>
                         {[3840, 2560, 2048, 1536, 1024].map((n) => (
                           <option key={n} value={n}>
-                            最长边 {n} px
+                            {tr('最长边 ')}
+                            {n} px
                           </option>
                         ))}
                       </select>
                       <button className="secondary" type="button" onClick={strip}>
                         <ImageIcon />
-                        {working ? '正在清理' : '移除元数据'}
+                        {working ? tr('正在清理') : tr('移除元数据')}
                       </button>
                     </div>
                   </details>
@@ -670,14 +676,14 @@ export function References({
                 setOpen(false)
               }}
             >
-              完成
+              {tr('完成')}
             </button>
           </fieldset>
         </Modal>
       )}
       {preview && (
-        <Modal title="参考图预览" onClose={() => setPreview(undefined)} wide>
-          <Picture src={preview} className="referenceLarge" alt="参考图预览" />
+        <Modal title={tr('参考图预览')} onClose={() => setPreview(undefined)} wide>
+          <Picture src={preview} className="referenceLarge" alt={tr('参考图预览')} />
         </Modal>
       )}
     </>

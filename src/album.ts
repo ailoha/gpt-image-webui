@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import { fullArtwork, pack, unpack } from './gallery'
 import { defaults, staticImage, type Artwork } from './studio'
 import { validateReference, type ApiMeta, type Usage } from './api'
@@ -12,7 +13,7 @@ export async function backup(items: Artwork[]) {
     const data = await fullArtwork(item)
     const row = await pack({ ...data, thumb: undefined, lazy: undefined })
     const size = new ArrayBuffer(4)
-    if (row.size > 0xffffffff) throw Error('单件作品过大')
+    if (row.size > 0xffffffff) throw Error(tr('单件作品过大'))
     new DataView(size).setUint32(0, row.size)
     parts.push(size, row)
   }
@@ -90,7 +91,7 @@ async function validateRecord(row: Artwork): Promise<Artwork> {
     finite(row.created) === undefined ||
     row.created > 8.64e15
   )
-    throw Error('作品内容无效')
+    throw Error(tr('作品内容无效'))
   const settings = {
     ...defaults,
     ...Object.fromEntries(
@@ -105,14 +106,14 @@ async function validateRecord(row: Artwork): Promise<Artwork> {
     format !== settings.output_format ||
     !['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'].includes(settings.model)
   )
-    throw Error('作品格式不匹配')
+    throw Error(tr('作品格式不匹配'))
   const references = Array.isArray(row.references) ? row.references : undefined
   if (
     references &&
     (references.length > 16 ||
       references.some((file) => (typeof file === 'string' ? !!validateReference(file) : !rasterFile(file))))
   )
-    throw Error('参考图格式不匹配')
+    throw Error(tr('参考图格式不匹配'))
   const blob = await staticImage(row.blob)
   return {
     id: row.id,
@@ -145,14 +146,14 @@ async function validateRecord(row: Artwork): Promise<Artwork> {
   }
 }
 export async function restoreBackup(blob: Blob, existing: Artwork[]) {
-  if ((await blob.slice(0, marker.length).text()) !== marker) throw Error('备份版本不匹配')
+  if ((await blob.slice(0, marker.length).text()) !== marker) throw Error(tr('备份版本不匹配'))
   const records: Artwork[] = []
   const ids = new Set(existing.map((a) => a.id))
   let pos = marker.length
   while (pos < blob.size) {
     const len = new DataView(await blob.slice(pos, pos + 4).arrayBuffer()).getUint32(0)
     pos += 4
-    if (len < 6 || pos + len > blob.size) throw Error('文件不完整')
+    if (len < 6 || pos + len > blob.size) throw Error(tr('文件不完整'))
     const record = await validateRecord(await unpack<Artwork>(blob.slice(pos, pos + len)))
     if (!ids.has(record.id)) {
       records.push(record)

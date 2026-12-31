@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core'
-import { createServer } from 'vite'
+import { createServer } from './site.mjs'
 import { fileURLToPath } from 'node:url'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
@@ -41,7 +41,7 @@ const server = await createServer({
       name: 'portfolio-test',
       enforce: 'pre',
       load(id) {
-        if (id === root + 'src/main.tsx') return fixture
+        if (id === root + 'src/entry.tsx') return fixture
       },
     },
   ],

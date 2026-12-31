@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { createServer } from 'vite'
+import { createServer, mockProvider, login } from './site.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const port = 5201
@@ -60,7 +60,7 @@ try {
         const response = await route.fetch()
         return route.fulfill({
           response,
-          body: (await response.text()).replace('/src/main.tsx', '/src/main.tsx?editor'),
+          body: (await response.text()).replace('/src/entry.tsx', '/src/main.tsx?editor'),
         })
       }
       if (new URL(route.request().url()).origin === origin) return route.continue()
@@ -254,28 +254,17 @@ async function integration(browser) {
   const page = await context.newPage()
   page.on('pageerror', (e) => errors.push(e.message))
   let red
-  await context.route('**/*', async (route) => {
-    const request = route.request(),
-      url = new URL(request.url())
-    if (url.origin === origin && !request.headers().authorization) return route.continue()
-    if (url.origin !== 'https://api.openai.com' || url.pathname !== '/v1/images/edits') {
-      errors.push('unexpected request ' + url.origin)
-      return route.abort()
+  await mockProvider(context, origin, errors, async (req, url) => {
+    if (url.pathname !== '/v1/images/edits') {
+      errors.push(url.pathname)
+      throw Error()
     }
-    const headers = {
-      'access-control-allow-origin': origin,
-      'access-control-allow-methods': 'POST,OPTIONS',
-      'access-control-allow-headers': 'authorization,x-client-request-id,content-type',
-      'access-control-expose-headers': 'x-request-id',
-    }
-    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
-    assert.equal(request.headers().authorization, 'Bearer fixture-editor')
-    const json = request.headers()['content-type'].startsWith('application/json')
-    calls.push(json ? request.postDataJSON() : request.postDataBuffer().toString('latin1'))
-    return route.fulfill({
-      headers: { ...headers, 'x-request-id': 'req_img' + calls.length },
-      json: { data: [{ b64_json: red, encrypted_edit_state: 'opaque_edit_token' }] },
-    })
+    const json = req.headers.get('content-type').startsWith('application/json')
+    calls.push(json ? await req.json() : Buffer.from(await req.arrayBuffer()).toString('latin1'))
+    return Response.json(
+      { data: [{ b64_json: red, encrypted_edit_state: 'opaque_edit_token' }] },
+      { headers: { 'x-request-id': 'req_img' + calls.length } },
+    )
   })
   const button = (name) => page.getByRole('button', { name, exact: true })
   const click = (name) => button(name).tap()
@@ -288,10 +277,8 @@ async function integration(browser) {
   }
   try {
     await page.goto(origin)
+    await login(page)
     await click('高级模式')
-    await click('配置 API Key')
-    await page.getByPlaceholder('sk-…').fill('fixture-editor')
-    await click('仅本次使用')
     const [r, b] = await page.evaluate(() => {
       const c = document.createElement('canvas')
       c.width = c.height = 1024

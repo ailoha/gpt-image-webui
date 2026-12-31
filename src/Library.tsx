@@ -1,3 +1,4 @@
+import { tr, language } from './i18n.ts'
 import { useState, useEffect, useRef, useMemo, type Dispatch, type SetStateAction } from 'react'
 import {
   Archive,
@@ -71,7 +72,7 @@ export function useArtwork(item: Artwork | undefined, notify: (s: string) => voi
           if (active) setLoaded(a)
         })
         .catch(() => {
-          if (active) error.current('无法读取原图，请刷新或解锁作品库')
+          if (active) error.current(tr('无法读取原图，请刷新或解锁作品库'))
         })
     return () => {
       active = false
@@ -264,10 +265,10 @@ export default function Library({
     } catch {
       const msg =
         dialog === 'unlock'
-          ? '解锁失败，请检查作品库口令。'
+          ? tr('解锁失败，请检查作品库口令。')
           : dialog === 'import'
-            ? '恢复失败，请检查备份内容、存储空间或解锁状态。'
-            : '操作失败，请检查解锁状态和浏览器存储空间。'
+            ? tr('恢复失败，请检查备份内容、存储空间或解锁状态。')
+            : tr('操作失败，请检查解锁状态和浏览器存储空间。')
       if (dialog) setError(msg)
       else notify(msg)
     } finally {
@@ -276,7 +277,7 @@ export default function Library({
   }
   function setOption(key: string, v: boolean, set: (b: boolean) => void) {
     if (prefs.set(key, v ? 'on' : 'off')) set(v)
-    else setError('浏览器不允许保存设置')
+    else setError(tr('浏览器不允许保存设置'))
   }
   async function update(next: Artwork[]) {
     await labelGallery(next.filter((a) => !unsaved.includes(a.id)))
@@ -313,7 +314,7 @@ export default function Library({
       show()
     } else if (dialog === 'encrypt' || dialog === 'decrypt') {
       if (dialog === 'encrypt' && (password.length < 8 || password !== confirm)) {
-        setError('请填写两次相同的口令，至少 8 位。')
+        setError(tr('请填写两次相同的口令，至少 8 位。'))
         return
       }
       await setGalleryPassword(dialog === 'encrypt' ? password : null)
@@ -331,21 +332,21 @@ export default function Library({
           sorts['最新在前'],
         ),
       )
-      notify('已恢复 ' + list.length + ' 张作品，已跳过重复记录')
+      notify(tr('已恢复 ') + list.length + tr(' 张作品，已跳过重复记录'))
       finish()
       reset()
     }
   }
   async function useFiles(list: Artwork[]) {
     if (!list.length || list.length > 16) {
-      notify('请选择 1 至 16 张位图')
+      notify(tr('请选择 1 至 16 张位图'))
       return
     }
     const files: File[] = []
     for (const item of list) {
       const { blob } = await fullArtwork(item)
       if (!isRaster(blob)) {
-        notify('参考图只支持 PNG、JPEG 或 WebP')
+        notify(tr('参考图只支持 PNG、JPEG 或 WebP'))
         return
       }
       files.push(new File([blob], item.id + '.' + item.settings.output_format, { type: blob.type }))
@@ -359,16 +360,18 @@ export default function Library({
       <div className="row between wrap libhead">
         <h2>
           <Images />
-          作品库{' '}
+          {tr('作品库')}{' '}
           <small>
-            {items.length} 张 · {bytesText(count)}
+            {items.length}
+            {tr(' 张 · ')}
+            {bytesText(count)}
           </small>
         </h2>
         <div className="row wrap">
           {locked && (
             <button className="primary" onClick={() => show('unlock')}>
               <LockKeyhole />
-              解锁作品库
+              {tr('解锁作品库')}
             </button>
           )}
           {items.length > 0 && (
@@ -381,12 +384,12 @@ export default function Library({
               }}
             >
               <CheckSquare />
-              {selecting ? '退出多选' : '多选'}
+              {selecting ? tr('退出多选') : tr('多选')}
             </button>
           )}
           <button className="secondary" onClick={() => show('storage')}>
             <Settings2 />
-            存储与备份
+            {tr('存储与备份')}
           </button>
         </div>
       </div>
@@ -397,44 +400,46 @@ export default function Library({
             checked={keep}
             onChange={(e) => {
               setKeep(e.target.checked)
-              if (!prefs.set(storageKeys.keep, e.target.checked ? 'on' : 'off')) notify('偏好只在本页生效')
+              if (!prefs.set(storageKeys.keep, e.target.checked ? 'on' : 'off'))
+                notify(tr('偏好只在本页生效'))
             }}
           />
-          在本机保存新作品及提示词
+          {tr('在本机保存新作品及提示词')}
         </label>
         {locked
-          ? '作品库已锁定，新作品仅本页可见'
+          ? tr('作品库已锁定，新作品仅本页可见')
           : keep
             ? encrypted
-              ? '本地加密已开启'
-              : '仅此浏览器可见，请定期备份'
-            : '新作品将在刷新或关闭后消失'}
+              ? tr('本地加密已开启')
+              : tr('仅此浏览器可见，请定期备份')
+            : tr('新作品将在刷新或关闭后消失')}
       </div>
       {storage?.quota && storage.usage && storage.usage / storage.quota > 0.8 ? (
-        <p className="alert">当前站点存储空间已使用超过 80%，请先备份重要作品。</p>
+        <p className="alert">{tr('当前站点存储空间已使用超过 80%，请先备份重要作品。')}</p>
       ) : null}
       {items.length > 0 && (
         <>
           <div className="row between wrap filters">
             <div className="row wrap">
               <button aria-pressed={!stars} onClick={() => setStars(false)}>
-                全部作品
+                {tr('全部作品')}
               </button>
               <button aria-pressed={stars} onClick={() => setStars(true)}>
                 <Heart />
-                已收藏
+                {tr('已收藏')}
               </button>
               <button aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
                 <SlidersHorizontal />
-                筛选{active ? ' · ' + active : ''}
+                {tr('筛选')}
+                {active ? ' · ' + active : ''}
               </button>
             </div>
             <label>
               <Search />
               <input
                 type="search"
-                aria-label="搜索作品"
-                placeholder="搜名称、标签或提示词"
+                aria-label={tr('搜索作品')}
+                placeholder={tr('搜名称、标签或提示词')}
                 value={term}
                 onChange={(e) => setTerm(e.target.value)}
               />
@@ -443,22 +448,24 @@ export default function Library({
           {expanded && (
             <div className="album-filters card">
               <label>
-                排序
+                {tr('排序')}
                 <select value={sort} onChange={(e) => setSort(e.target.value)}>
                   {Object.keys(sorts).map((k) => (
-                    <option key={k}>{k}</option>
+                    <option key={k} value={k}>
+                      {tr(k)}
+                    </option>
                   ))}
                 </select>
               </label>
               {facets.map(({ key, values }) => (
                 <label key={key}>
-                  {filterLabels[key]}
+                  {tr(filterLabels[key])}
                   <select
-                    aria-label={'筛选' + filterLabels[key]}
+                    aria-label={tr('筛选{0}', tr(filterLabels[key]))}
                     value={filters[key]}
                     onChange={(e) => setFilters({ ...filters, [key]: e.target.value })}
                   >
-                    <option value="">全部</option>
+                    <option value="">{tr('全部')}</option>
                     {values.map((v) => (
                       <option key={v} value={v}>
                         {v.replace('gpt-image-2.6-', '')}
@@ -468,7 +475,7 @@ export default function Library({
                 </label>
               ))}
               <label>
-                起始日期
+                {tr('起始日期')}
                 <input
                   type="date"
                   value={filters.from}
@@ -476,7 +483,7 @@ export default function Library({
                 />
               </label>
               <label>
-                结束日期
+                {tr('结束日期')}
                 <input
                   type="date"
                   value={filters.until}
@@ -484,7 +491,7 @@ export default function Library({
                 />
               </label>
               <button className="secondary" onClick={reset}>
-                重置筛选
+                {tr('重置筛选')}
               </button>
             </div>
           )}
@@ -500,22 +507,25 @@ export default function Library({
                   )
                 }
               >
-                {allSelected ? '取消本页' : '全选本页'}
+                {allSelected ? tr('取消本页') : tr('全选本页')}
               </button>
-              <small>已选 {selected.length}</small>
+              <small>
+                {tr('已选 ')}
+                {selected.length}
+              </small>
               <button
                 className="secondary"
                 disabled={!selected.length || pending}
                 onClick={() => void task(() => useFiles(selected))}
               >
-                作为参考图
+                {tr('作为参考图')}
               </button>
               <button
                 className="secondary"
                 disabled={!selected.length || pending}
                 onClick={() => show('organize', selected)}
               >
-                整理
+                {tr('整理')}
               </button>
               <button
                 className="secondary"
@@ -524,24 +534,24 @@ export default function Library({
                   void task(async () => saveBlob(await imagesZip(selected), projectName + '.zip'))
                 }
               >
-                下载 ZIP
+                {tr('下载 ZIP')}
               </button>
               <button
                 className="secondary"
                 disabled={!selected.length || pending}
                 onClick={() => show('backup', selected)}
               >
-                备份所选
+                {tr('备份所选')}
               </button>
               <button
                 className="secondary danger"
                 disabled={!selected.length || pending}
                 onClick={() => show('remove', selected)}
               >
-                删除所选
+                {tr('删除所选')}
               </button>
               <button className="link" onClick={() => setIds([])}>
-                取消选择
+                {tr('取消选择')}
               </button>
             </div>
           )}
@@ -549,7 +559,7 @@ export default function Library({
       )}
       {pending && !dialog && (
         <p className="hint" role="status">
-          正在处理，请保持页面打开…
+          {tr('正在处理，请保持页面打开…')}
         </p>
       )}
       {rows.length ? (
@@ -560,7 +570,7 @@ export default function Library({
               <div className={'card tile' + (selecting && selectedIndex >= 0 ? ' chosen' : '')} key={a.id}>
                 <button
                   className="tileimg"
-                  aria-label={selecting ? '选择作品' : '查看作品'}
+                  aria-label={selecting ? tr('选择作品') : tr('查看作品')}
                   aria-pressed={selecting ? selectedIndex >= 0 : undefined}
                   onClick={() =>
                     selecting
@@ -582,37 +592,39 @@ export default function Library({
                   ) : null}
                   <div className="row">
                     <small>
-                      {unsaved.includes(a.id) ? '仅本页' : new Date(a.created).toLocaleDateString()}
+                      {unsaved.includes(a.id)
+                        ? tr('仅本页')
+                        : new Date(a.created).toLocaleDateString(language())}
                     </small>
                     <button
                       className={'icon' + (a.starred ? ' liked' : '')}
                       disabled={pending}
-                      aria-label={a.starred ? '取消收藏' : '收藏'}
-                      title="收藏"
+                      aria-label={a.starred ? tr('取消收藏') : tr('收藏')}
+                      title={tr('收藏')}
                       onClick={() => void task(() => update([{ ...a, starred: !a.starred }]))}
                     >
                       <Heart fill={a.starred ? 'currentColor' : 'none'} />
                     </button>
                     <button
                       className="icon"
-                      title="整理作品"
-                      aria-label="整理作品"
+                      title={tr('整理作品')}
+                      aria-label={tr('整理作品')}
                       onClick={() => show('organize', [a])}
                     >
                       <FolderOpen />
                     </button>
                     <button
                       className="icon"
-                      title="下载"
-                      aria-label="下载"
+                      title={tr('下载')}
+                      aria-label={tr('下载')}
                       onClick={() => void download(a)}
                     >
                       <Download />
                     </button>
                     <button
                       className="icon"
-                      title="删除"
-                      aria-label="删除"
+                      title={tr('删除')}
+                      aria-label={tr('删除')}
                       onClick={() => show('remove', [a])}
                     >
                       <Trash2 />
@@ -626,33 +638,38 @@ export default function Library({
       ) : (
         <div className="empty">
           <ImagePlus />
-          <h3>{items.length ? '没有匹配的作品' : locked ? '作品已加密' : '还没有作品'}</h3>
+          <h3>{items.length ? tr('没有匹配的作品') : locked ? tr('作品已加密') : tr('还没有作品')}</h3>
           {items.length ? (
             <button className="secondary" onClick={reset}>
-              清除筛选
+              {tr('清除筛选')}
             </button>
           ) : locked ? (
             <button className="secondary" onClick={() => show('unlock')}>
-              输入作品库口令
+              {tr('输入作品库口令')}
             </button>
           ) : (
             <button className="primary" onClick={onHome}>
               <Sparkles />
-              开始创作
+              {tr('开始创作')}
             </button>
           )}
         </div>
       )}
       {last > 0 && (
         <div className="row album-pages">
-          <button className="icon" disabled={!index} aria-label="上一页" onClick={() => setPage(index - 1)}>
+          <button
+            className="icon"
+            disabled={!index}
+            aria-label={tr('上一页')}
+            onClick={() => setPage(index - 1)}
+          >
             <ChevronLeft />
           </button>
           {index + 1} / {last + 1}
           <button
             className="icon"
             disabled={index === last}
-            aria-label="下一页"
+            aria-label={tr('下一页')}
             onClick={() => setPage(index + 1)}
           >
             <ChevronRight />
@@ -660,16 +677,17 @@ export default function Library({
         </div>
       )}
       {dialog && (
-        <Modal title={dialogs[dialog]} onClose={() => !pending && show()}>
+        <Modal title={tr(dialogs[dialog])} onClose={() => !pending && show()}>
           <div className="stack album-options">
             {dialog === 'storage' && (
               <>
                 <p className="muted">
-                  已载入原图约 {bytesText(count)}
+                  {tr('已载入原图约 ')}
+                  {bytesText(count)}
                   {storage?.quota
-                    ? ' · 本站占用 ' + bytesText(storage.usage || 0) + ' / ' + bytesText(storage.quota)
+                    ? tr(' · 本站占用 ') + bytesText(storage.usage || 0) + ' / ' + bytesText(storage.quota)
                     : ''}
-                  。浏览器清理数据会删除作品，重要作品请另行备份。
+                  {tr('。浏览器清理数据会删除作品，重要作品请另行备份。')}
                 </p>
                 {advanced && (
                   <>
@@ -679,7 +697,7 @@ export default function Library({
                         checked={savedRefs}
                         onChange={(e) => setOption(galleryOptions.references, e.target.checked, setRefs)}
                       />
-                      同时保存参考图、链接和标注或遮罩
+                      {tr('同时保存参考图、链接和标注或遮罩')}
                     </label>
                     <label className="row">
                       <input
@@ -687,16 +705,16 @@ export default function Library({
                         checked={savedState}
                         onChange={(e) => setOption(galleryOptions.state, e.target.checked, setState)}
                       />
-                      同时保存 OpenAI 加密编辑状态
+                      {tr('同时保存 OpenAI 加密编辑状态')}
                     </label>
                     <p className="muted">
-                      这两项只影响新作品。参考图、链接和编辑状态可能含敏感信息，建议开启作品库加密。
+                      {tr('这两项只影响新作品。参考图、链接和编辑状态可能含敏感信息，建议开启作品库加密。')}
                     </p>
                   </>
                 )}
                 {locked ? (
                   <button className="secondary" onClick={() => show('unlock')}>
-                    解锁作品库
+                    {tr('解锁作品库')}
                   </button>
                 ) : (
                   <>
@@ -707,11 +725,11 @@ export default function Library({
                         onClick={() => show('backup', items)}
                       >
                         <Archive />
-                        导出全部作品
+                        {tr('导出全部作品')}
                       </button>
                       <button className="secondary" onClick={() => show('import')}>
                         <Upload />
-                        恢复备份
+                        {tr('恢复备份')}
                       </button>
                     </div>
                     <div className="row wrap">
@@ -727,42 +745,49 @@ export default function Library({
                           }}
                         >
                           <LockKeyhole />
-                          锁定作品库
+                          {tr('锁定作品库')}
                         </button>
                       )}
                       <button className="link" onClick={() => show(encrypted ? 'decrypt' : 'encrypt')}>
-                        {encrypted ? '关闭作品库加密' : '开启作品库加密'}
+                        {encrypted ? tr('关闭作品库加密') : tr('开启作品库加密')}
                       </button>
                     </div>
                   </>
                 )}
                 <small>
-                  加密仅保护保存在 IndexedDB
-                  的作品。当前页面、其他标签页、提示词草稿、费用记录和导出的文件单独管理。
+                  {tr(
+                    '加密仅保护保存在 IndexedDB 的作品。当前页面、其他标签页、提示词草稿、费用记录和导出的文件单独管理。',
+                  )}
                 </small>
               </>
             )}
-            {dialog === 'remove' && <p>将删除 {focus.length} 张作品和对应图片记录。删除后无法恢复。</p>}
+            {dialog === 'remove' && (
+              <p>
+                {tr('将删除 ')}
+                {focus.length}
+                {tr(' 张作品和对应图片记录。删除后无法恢复。')}
+              </p>
+            )}
             {dialog === 'organize' && (
               <>
                 {focus.length === 1 && (
                   <label>
-                    作品名称
+                    {tr('作品名称')}
                     <input
                       maxLength={120}
                       value={title}
-                      placeholder="默认使用提示词"
+                      placeholder={tr('默认使用提示词')}
                       onChange={(e) => setTitle(e.target.value)}
                     />
                   </label>
                 )}
                 <label>
-                  文件夹
+                  {tr('文件夹')}
                   <input
                     maxLength={80}
                     list="album-folders"
                     value={folder}
-                    placeholder={focus.length > 1 ? '留空保持不变' : '输入文件夹名称'}
+                    placeholder={focus.length > 1 ? tr('留空保持不变') : tr('输入文件夹名称')}
                     onChange={(e) => setFolder(e.target.value)}
                   />
                 </label>
@@ -774,11 +799,11 @@ export default function Library({
                     ))}
                 </datalist>
                 <label>
-                  {focus.length > 1 ? '添加标签' : '标签'}
+                  {focus.length > 1 ? tr('添加标签') : tr('标签')}
                   <input
                     maxLength={200}
                     value={tags}
-                    placeholder="使用逗号分隔"
+                    placeholder={tr('使用逗号分隔')}
                     onChange={(e) => setTags(e.target.value)}
                   />
                 </label>
@@ -786,15 +811,18 @@ export default function Library({
             )}
             {dialog === 'backup' && (
               <p>
-                导出 {focus.length}{' '}
-                张作品、提示词、生成信息及当前可用的参考图、链接、编辑状态。备份文件不加密，可能包含临时作品和敏感信息，请妥善保管。
+                {tr('导出 ')}
+                {focus.length}{' '}
+                {tr(
+                  '张作品、提示词、生成信息及当前可用的参考图、链接、编辑状态。备份文件不加密，可能包含临时作品和敏感信息，请妥善保管。',
+                )}
               </p>
             )}
             {dialog === 'import' && (
               <>
-                <p>只导入自己导出的可信文件。恢复会在本机保存作品及备份中的附件，跳过重复作品。</p>
+                <p>{tr('只导入自己导出的可信文件。恢复会在本机保存作品及备份中的附件，跳过重复作品。')}</p>
                 <input
-                  aria-label="作品备份文件"
+                  aria-label={tr('作品备份文件')}
                   type="file"
                   accept=".gpt-image"
                   onChange={(e) => setArchive(e.target.files?.[0])}
@@ -805,22 +833,24 @@ export default function Library({
               <>
                 <p className="muted">
                   {dialog === 'encrypt'
-                    ? '将加密全部已保存的作品及后续新作品。口令与 API Key 口令分开设置，刷新后需重新解锁。忘记口令无法恢复，请先备份。'
-                    : '请输入独立的作品库口令。解锁状态仅在本页有效。'}
+                    ? tr(
+                        '将加密全部已保存的作品及后续新作品。作品库口令独立于网站登录密码，刷新后需重新解锁。忘记口令无法恢复，请先备份。',
+                      )
+                    : tr('请输入独立的作品库口令。解锁状态仅在本页有效。')}
                 </p>
                 <label>
-                  作品库口令
+                  {tr('作品库口令')}
                   <input
                     type="password"
                     autoComplete="off"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="至少 8 位，请使用独立口令"
+                    placeholder={tr('至少 8 位，请使用独立口令')}
                   />
                 </label>
                 {dialog === 'encrypt' && (
                   <label>
-                    再次输入口令
+                    {tr('再次输入口令')}
                     <input
                       type="password"
                       autoComplete="new-password"
@@ -832,7 +862,7 @@ export default function Library({
               </>
             )}
             {dialog === 'decrypt' && (
-              <p>关闭后，已保存作品及后续新作品将以未加密方式保存在当前浏览器中。</p>
+              <p>{tr('关闭后，已保存作品及后续新作品将以未加密方式保存在当前浏览器中。')}</p>
             )}
             {error && (
               <p className="danger" role="alert">
@@ -842,7 +872,7 @@ export default function Library({
             {dialog !== 'storage' && (
               <div className="row end">
                 <button className="secondary" disabled={pending} onClick={() => show()}>
-                  取消
+                  {tr('取消')}
                 </button>
                 <button
                   className={'primary' + (dialog === 'remove' ? ' remove' : '')}
@@ -850,15 +880,15 @@ export default function Library({
                   onClick={() => void task(operate)}
                 >
                   {pending
-                    ? '处理中…'
+                    ? tr('处理中…')
                     : {
-                        remove: '确认删除',
-                        backup: '导出备份',
-                        import: '确认恢复',
-                        organize: '保存',
-                        unlock: '解锁',
-                        encrypt: '确认加密',
-                        decrypt: '确认关闭',
+                        remove: tr('确认删除'),
+                        backup: tr('导出备份'),
+                        import: tr('确认恢复'),
+                        organize: tr('保存'),
+                        unlock: tr('解锁'),
+                        encrypt: tr('确认加密'),
+                        decrypt: tr('确认关闭'),
                       }[dialog]}
                 </button>
               </div>

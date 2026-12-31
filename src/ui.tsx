@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import { useRef, useState, useEffect, type ReactNode, type ReactEventHandler } from 'react'
 import { ChevronDown, X } from 'lucide-react'
 
@@ -34,7 +35,7 @@ export function Modal({
       <div className="inside">
         <div className="row between">
           <h2>{title}</h2>
-          <button type="button" className="icon" aria-label="关闭" onClick={onClose}>
+          <button type="button" className="icon" aria-label={tr('关闭')} onClick={onClose}>
             <X />
           </button>
         </div>

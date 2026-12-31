@@ -1,3 +1,4 @@
+import { tr, language } from './i18n.ts'
 import { useEffect, useState, useMemo, useRef, type ReactNode, type PointerEvent as Pointer } from 'react'
 import {
   ArrowLeftRight,
@@ -100,11 +101,18 @@ function CropEditor({
       y: Math.floor((size.h - h) / 2),
     })
   }
-  const fields = { x: '起点 X', y: '起点 Y', w: '裁切宽', h: '裁切高', width: '导出宽', height: '导出高' }
+  const fields = {
+    x: tr('起点 X'),
+    y: tr('起点 Y'),
+    w: tr('裁切宽'),
+    h: tr('裁切高'),
+    width: tr('导出宽'),
+    height: tr('导出高'),
+  }
   return (
     <div className="stack art-controls">
       <div className="row wrap">
-        <b>居中裁切</b>
+        <b>{tr('居中裁切')}</b>
         {['1:1', '3:4', '4:3', '9:16', '16:9'].map((r) => (
           <button
             className="secondary"
@@ -118,7 +126,7 @@ function CropEditor({
           </button>
         ))}
         <button className="link" onClick={() => set(start)}>
-          恢复原图
+          {tr('恢复原图')}
         </button>
       </div>
       <div className="art-numbers">
@@ -146,11 +154,11 @@ function CropEditor({
                 set({ ...crop, height: Math.round((crop.width * crop.h) / Math.max(1, crop.w)) })
             }}
           />
-          锁定导出比例
+          {tr('锁定导出比例')}
         </label>
         <select
           value={crop.format}
-          aria-label="导出格式"
+          aria-label={tr('导出格式')}
           onChange={(e) => set({ ...crop, format: e.target.value as Crop['format'] })}
         >
           {['png', 'jpeg', 'webp'].map((f) => (
@@ -161,10 +169,10 @@ function CropEditor({
         </select>
         <button className="primary" disabled={busy} onClick={() => void download()}>
           <Download />
-          导出图片
+          {tr('导出图片')}
         </button>
       </div>
-      <small>裁切区域以原图像素为准。本地缩放不增加画面细节。JPEG 使用白色底。</small>
+      <small>{tr('裁切区域以原图像素为准。本地缩放不增加画面细节。JPEG 使用白色底。')}</small>
     </div>
   )
 }
@@ -220,27 +228,27 @@ function GifEditor({
         'gif-frames.zip',
       )
     } catch {
-      onError('无法打包全部帧，请尝试单帧下载')
+      onError(tr('无法打包全部帧，请尝试单帧下载'))
     } finally {
       setBusy(false)
     }
   }
-  if (failed) return <p role="alert">无法在本机逐帧解析，请先下载 GIF 原图。</p>
-  if (!count) return <small>正在读取动画…</small>
+  if (failed) return <p role="alert">{tr('无法在本机逐帧解析，请先下载 GIF 原图。')}</p>
+  if (!count) return <small>{tr('正在读取动画…')}</small>
   return (
     <div className="stack art-controls">
       <div className="row wrap">
-        <button className="icon" aria-label="上一帧" onClick={() => seek(current - 1)}>
+        <button className="icon" aria-label={tr('上一帧')} onClick={() => seek(current - 1)}>
           <ChevronLeft />
         </button>
         <button
           className="icon"
-          aria-label={playing ? '暂停动画' : '播放动画'}
+          aria-label={playing ? tr('暂停动画') : tr('播放动画')}
           onClick={() => setPlaying(!playing)}
         >
           {playing ? <Pause /> : <Play />}
         </button>
-        <button className="icon" aria-label="下一帧" onClick={() => seek(current + 1)}>
+        <button className="icon" aria-label={tr('下一帧')} onClick={() => seek(current + 1)}>
           <ChevronRight />
         </button>
         <span>
@@ -248,14 +256,14 @@ function GifEditor({
         </span>
         <input
           className="fill"
-          aria-label="动画进度"
+          aria-label={tr('动画进度')}
           type="range"
           min={0}
           max={count - 1}
           value={current}
           onChange={(e) => seek(+e.target.value)}
         />
-        <select aria-label="播放倍速" value={speed} onChange={(e) => setSpeed(+e.target.value)}>
+        <select aria-label={tr('播放倍速')} value={speed} onChange={(e) => setSpeed(+e.target.value)}>
           {[0.25, 0.5, 1, 2, 4].map((n) => (
             <option key={n} value={n}>
               {n}×
@@ -265,16 +273,20 @@ function GifEditor({
       </div>
       <div className="row wrap">
         <small className="fill">
-          本帧 {rows[current].delay} ms · 全长 {rows.reduce((n, r) => n + r.delay, 0) / 1000} 秒
+          {tr('本帧 ')}
+          {rows[current].delay}
+          {tr(' ms · 全长 ')}
+          {rows.reduce((n, r) => n + r.delay, 0) / 1000}
+          {tr(' 秒')}
         </small>
         <button
           className="secondary"
           onClick={() => saveBlob(rows[current].blob, 'frame-' + (current + 1) + '.png')}
         >
-          保存本帧
+          {tr('保存本帧')}
         </button>
         <button disabled={busy} className="primary" onClick={() => void all()}>
-          导出全部帧
+          {tr('导出全部帧')}
         </button>
       </div>
     </div>
@@ -297,7 +309,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   return (
     <button className="link" onClick={() => void copy()}>
       {copied ? <Check /> : <Copy />}
-      {error ? '复制失败，请手动复制' : copied ? '已复制' : label}
+      {error ? tr('复制失败，请手动复制') : copied ? tr('已复制') : label}
     </button>
   )
 }
@@ -344,7 +356,7 @@ function SvgEditor({
         if (active) onResult(blob)
       })
       .catch(() => {
-        if (active) onError('无法生成安全预览')
+        if (active) onError(tr('无法生成安全预览'))
       })
     return () => {
       active = false
@@ -355,8 +367,8 @@ function SvgEditor({
     <div className="stack art-controls">
       {palette.length > 0 && (
         <div className="row wrap">
-          <label>替换颜色</label>
-          <select aria-label="要替换的颜色" value={color} onChange={(e) => setColor(e.target.value)}>
+          <label>{tr('替换颜色')}</label>
+          <select aria-label={tr('要替换的颜色')} value={color} onChange={(e) => setColor(e.target.value)}>
             {palette.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -365,14 +377,14 @@ function SvgEditor({
           </select>
           {color && (
             <input
-              aria-label="新的颜色"
+              aria-label={tr('新的颜色')}
               type="color"
               value={edits[color] || (/^#[0-9a-f]{6}$/i.test(color) ? color : '#111111')}
               onChange={(e) => setEdits({ ...edits, [color]: e.target.value })}
             />
           )}
           <button className="link" onClick={() => setEdits({})}>
-            重置配色
+            {tr('重置配色')}
           </button>
           <button
             className="secondary"
@@ -381,7 +393,7 @@ function SvgEditor({
               saveBlob(new Blob([changed?.xml || ''], { type: 'image/svg+xml' }), 'edited.svg')
             }
           >
-            下载配色版
+            {tr('下载配色版')}
           </button>
         </div>
       )}
@@ -393,23 +405,25 @@ function SvgEditor({
             checked={raw}
             onChange={(e) => setRaw(e.target.checked)}
           />
-          查看原始 SVG 源码
+          {tr('查看原始 SVG 源码')}
         </label>
-        <CopyButton label="复制源码" text={code} />
+        <CopyButton label={tr('复制源码')} text={code} />
       </div>
-      <textarea aria-label="SVG 源码" value={code} readOnly rows={5} />
-      <small>网页只渲染清理后的静态图形。修改配色后切换到「裁切与导出」可另存为 PNG。</small>
+      <textarea aria-label={tr('SVG 源码')} value={code} readOnly rows={5} />
+      <small>{tr('网页只渲染清理后的静态图形。修改配色后切换到「裁切与导出」可另存为 PNG。')}</small>
       {raw && item.rawSvg && (
         <button
           className="secondary"
           onClick={() => {
             if (
-              confirm('原始 SVG 未经安全清理。仅在可信的离线工具中检查，避免直接在浏览器打开。确认下载？')
+              confirm(
+                tr('原始 SVG 未经安全清理。仅在可信的离线工具中检查，避免直接在浏览器打开。确认下载？'),
+              )
             )
               saveBlob(item.rawSvg!, 'original.svg')
           }}
         >
-          下载未经清理的原始 SVG
+          {tr('下载未经清理的原始 SVG')}
         </button>
       )}
     </div>
@@ -443,7 +457,7 @@ function Tokens({ usage, title }: { usage?: Usage; title: string }) {
           .filter(([, v]) => v != null)
           .map(([k, v]) => (
             <span key={k}>
-              {k} <strong>{v?.toLocaleString()}</strong>
+              {tr(k)} <strong>{v?.toLocaleString(language())}</strong>
             </span>
           ))}
       </div>
@@ -470,9 +484,9 @@ function RenderingCost({ item }: { item: Artwork }) {
   const dollars = (n: number) => '$' + (n / 1e6).toFixed(7).replace(/0{1,5}$/, '')
   return (
     <div>
-      <b>本批图像费用估算</b>
+      <b>{tr('本批图像费用估算')}</b>
       <div className="art-data">
-        {['文本输入', '图片输入', '图片输出', '图像阶段合计'].map((name, i) => (
+        {[tr('文本输入'), tr('图片输入'), tr('图片输出'), tr('图像阶段合计')].map((name, i) => (
           <span key={name}>
             {name} <strong>{dollars([...breakdown, total * 1e6][i])}</strong>
           </span>
@@ -499,11 +513,11 @@ function Metadata({ item, size }: { item: Artwork; size: Size }) {
       s.output_format !== 'gif' &&
       s.output_format !== 'svg' &&
       (s.stream ?? s.partial_images > 0)
-        ? '开启'
-        : '关闭',
+        ? tr('开启')
+        : tr('停用'),
     'SVG 编写模型': (s.output_format === 'svg' && s.svg_model) || null,
     编写推理: (s.output_format === 'svg' && s.svg_effort) || null,
-    动画帧: s.output_format === 'gif' ? s.frame_count + ' 帧 × ' + s.frame_duration_ms + ' ms' : null,
+    动画帧: s.output_format === 'gif' ? s.frame_count + tr(' 帧 × ') + s.frame_duration_ms + ' ms' : null,
   }
   const actual: Record<string, unknown> = {
     模型: m?.model,
@@ -514,14 +528,14 @@ function Metadata({ item, size }: { item: Artwork; size: Size }) {
     格式: m?.output_format,
     预览数: m?.previews,
     文件大小: bytesText(item.blob.size),
-    完成时间: new Date(m?.created ? m.created * 1000 : item.created).toLocaleString(),
-    耗时: item.durationMs == null ? null : (item.durationMs / 1000).toFixed(1) + ' 秒',
+    完成时间: new Date(m?.created ? m.created * 1000 : item.created).toLocaleString(language()),
+    耗时: item.durationMs == null ? null : (item.durationMs / 1000).toFixed(1) + tr(' 秒'),
     对话主模型: m?.mainModel,
     对话操作: m?.action,
     'SVG 编写模型': m?.svg_usage?.model,
-    编辑状态: item.editState ? '已配对' : undefined,
-    已请求云端保存: s.store ? '是' : undefined,
-    'API 存储续编': m?.stored ? '可用' : undefined,
+    编辑状态: item.editState ? tr('已配对') : undefined,
+    已请求云端保存: s.store ? tr('是') : undefined,
+    'API 存储续编': m?.stored ? tr('可用') : undefined,
     预览请求:
       s.partial_images > 0 &&
       s.stream !== false &&
@@ -538,8 +552,8 @@ function Metadata({ item, size }: { item: Artwork; size: Size }) {
     <div className="stack art-meta">
       {(
         [
-          ['请求参数', request],
-          ['生成结果', actual],
+          [tr('请求参数'), request],
+          [tr('生成结果'), actual],
         ] as const
       ).map(([label, list]) => (
         <div key={label}>
@@ -549,34 +563,34 @@ function Metadata({ item, size }: { item: Artwork; size: Size }) {
               .filter(([, v]) => v != null)
               .map(([k, v]) => (
                 <span key={k}>
-                  {k} <strong>{String(v)}</strong>
+                  {tr(k)} <strong>{String(v)}</strong>
                 </span>
               ))}
           </div>
         </div>
       ))}
-      <Tokens usage={m?.usage} title="图片生成 Token" />
-      <Tokens usage={m?.svg_usage} title="SVG 编写 Token" />
-      <Tokens usage={m?.mainUsage} title="对话主模型 Token" />
+      <Tokens usage={m?.usage} title={tr('图片生成 Token')} />
+      <Tokens usage={m?.svg_usage} title={tr('SVG 编写 Token')} />
+      <Tokens usage={m?.mainUsage} title={tr('对话主模型 Token')} />
       <RenderingCost item={item} />
       {m?.revisedPrompt && (
         <div>
-          <b>对话工具改写后的提示词</b>
+          <b>{tr('对话工具改写后的提示词')}</b>
           <p>{m.revisedPrompt}</p>
         </div>
       )}
       {m?.usage && (
         <small>
-          整批用量只统计一次。按标准单价估算，实际费用以 OpenAI 账单为准。
-          {m.mainUsage || m.svg_usage ? '主模型和 SVG 编写费用另计。' : ''}
+          {tr('整批用量只统计一次。按标准单价估算，实际费用以 OpenAI 账单为准。')}
+          {m.mainUsage || m.svg_usage ? tr('主模型和 SVG 编写费用另计。') : ''}
         </small>
       )}
       <div className="row wrap">
         <CopyButton
           text={JSON.stringify({ ...s, safety_identifier: undefined }, null, 2)}
-          label="复制参数"
+          label={tr('复制参数')}
         />
-        {m?.requestId && <CopyButton text={m.requestId} label="复制请求编号" />}
+        {m?.requestId && <CopyButton text={m.requestId} label={tr('复制请求编号')} />}
         <button
           className="link"
           onClick={() =>
@@ -595,7 +609,7 @@ function Metadata({ item, size }: { item: Artwork; size: Size }) {
             )
           }
         >
-          导出参数 JSON
+          {tr('导出参数 JSON')}
         </button>
       </div>
     </div>
@@ -735,7 +749,7 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
           if (active) setBefore(a.blob)
         })
         .catch(() => {
-          if (active) setWarning('无法读取对比图')
+          if (active) setWarning(tr('无法读取对比图'))
         })
     return () => {
       active = false
@@ -750,9 +764,9 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
             setAlpha(
               !empty && !partial
                 ? item.settings.background === 'transparent'
-                  ? '未检测到透明像素'
-                  : '完全不透明'
-                : '透明像素 ' + (((empty + partial) * 100) / total).toFixed(2) + '%',
+                  ? tr('未检测到透明像素')
+                  : tr('完全不透明')
+                : tr('透明像素 ') + (((empty + partial) * 100) / total).toFixed(2) + '%',
             )
         })
         .catch(() => {})
@@ -842,7 +856,7 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
       >
         <Picture
           src={src}
-          alt={main ? (item ? '作品原图' : sample.title) : '对比图'}
+          alt={main ? (item ? tr('作品原图') : sample.title) : tr('对比图')}
           onLoad={
             main
               ? (e) => {
@@ -862,7 +876,7 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
       </div>
     )
   }
-  const compareNames = { split: '并排', slider: '滑动', hold: '按住查看' } as const
+  const compareNames = { split: tr('并排'), slider: tr('滑动'), hold: tr('按住查看') } as const
   const panels = item
     ? [
         '生成信息',
@@ -912,21 +926,21 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
           {mode === 'slider' && before && <i className="art-seam" style={{ left: divider + '%' }} />}
           {mode && before && (
             <>
-              <small className="art-stamp">{mode === 'hold' && !hold ? '当前' : '对比'}</small>
-              {mode !== 'hold' && <small className="art-stamp right">当前</small>}
+              <small className="art-stamp">{mode === 'hold' && !hold ? tr('当前') : '对比'}</small>
+              {mode !== 'hold' && <small className="art-stamp right">{tr('当前')}</small>}
             </>
           )}
           {color && <small className="art-pixel">{color}</small>}
         </div>
         <div className="row wrap between art-bar">
           <div className="row wrap">
-            <button className="icon" title="适应窗口" aria-label="适应窗口" onClick={normalize}>
+            <button className="icon" title={tr('适应窗口')} aria-label={tr('适应窗口')} onClick={normalize}>
               <Scan />
             </button>
-            <button className="icon" aria-label="缩小" onClick={() => magnify(scale / 1.3)}>
+            <button className="icon" aria-label={tr('缩小')} onClick={() => magnify(scale / 1.3)}>
               <Minus />
             </button>
-            <select aria-label="缩放比例" value="" onChange={(e) => magnify(+e.target.value)}>
+            <select aria-label={tr('缩放比例')} value="" onChange={(e) => magnify(+e.target.value)}>
               <option value="" disabled>
                 {Math.round(scale * 100)}%
               </option>
@@ -936,13 +950,13 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
                 </option>
               ))}
             </select>
-            <button className="icon" aria-label="放大" onClick={() => magnify(scale * 1.3)}>
+            <button className="icon" aria-label={tr('放大')} onClick={() => magnify(scale * 1.3)}>
               <Plus />
             </button>
             <button
               className="icon"
-              title="原始尺寸"
-              aria-label="原始尺寸"
+              title={tr('原始尺寸')}
+              aria-label={tr('原始尺寸')}
               onClick={() => {
                 setPan(offset)
                 setZoom(1)
@@ -952,25 +966,29 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
             </button>
           </div>
           <div className="row">
-            <select aria-label="查看背景" value={bg} onChange={(e) => setBg(e.target.value as typeof bg)}>
+            <select
+              aria-label={tr('查看背景')}
+              value={bg}
+              onChange={(e) => setBg(e.target.value as typeof bg)}
+            >
               {choices.map((c) => (
                 <option key={c} value={c}>
-                  {c}背景
+                  {tr('{0}背景', tr(c))}
                 </option>
               ))}
             </select>
             {bg === '自定' && (
               <input
                 type="color"
-                aria-label="背景颜色"
+                aria-label={tr('背景颜色')}
                 value={custom}
                 onChange={(e) => setCustom(e.target.value)}
               />
             )}
             <button
               className="icon"
-              title={full ? '退出全屏' : '全屏查看'}
-              aria-label={full ? '退出全屏' : '全屏查看'}
+              title={full ? tr('退出全屏') : tr('全屏查看')}
+              aria-label={full ? tr('退出全屏') : tr('全屏查看')}
               onClick={fullscreen}
             >
               {full ? <Minimize /> : <Expand />}
@@ -979,11 +997,11 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
         </div>
         {mode && (
           <div className="art-controls art-compare">
-            <select aria-label="对比图" value={compare} onChange={(e) => setCompare(e.target.value)}>
-              {source && <option value="_src">原始参考图</option>}
+            <select aria-label={tr('对比图')} value={compare} onChange={(e) => setCompare(e.target.value)}>
+              {source && <option value="_src">{tr('原始参考图')}</option>}
               {others.map((a, i) => (
                 <option key={a.id} value={a.id}>
-                  {a.id === item?.parentId ? '上一版 · ' : i + 1 + ' · '}
+                  {a.id === item?.parentId ? tr('上一版 · ') : i + 1 + ' · '}
                   {(a.title || a.prompt).slice(0, 35)}
                 </option>
               ))}
@@ -1010,13 +1028,13 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
                   normalize()
                 }}
               >
-                结束
+                {tr('结束')}
               </button>
             </div>
             {mode === 'slider' && (
               <input
                 type="range"
-                aria-label="对比图分界"
+                aria-label={tr('对比图分界')}
                 min="0"
                 max="100"
                 value={divider}
@@ -1039,10 +1057,10 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
                 onKeyUp={() => setHold(false)}
                 onBlur={() => setHold(false)}
               >
-                按住显示对比图
+                {tr('按住显示对比图')}
               </button>
             )}
-            <small>两图同步缩放和平移。比例不同的对比图按当前画幅对齐。</small>
+            <small>{tr('两图同步缩放和平移。比例不同的对比图按当前画幅对齐。')}</small>
           </div>
         )}
       </div>
@@ -1051,21 +1069,21 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
           {kind?.toUpperCase()}
           {kind ? ' · ' : ''}
           {kind === 'svg'
-            ? '矢量图'
+            ? tr('矢量图')
             : size.w
-              ? (kind === 'gif' ? '每帧 ' : '') + format(pixelSize) + ' px'
+              ? (kind === 'gif' ? tr('每帧 ') : '') + format(pixelSize) + ' px'
               : ''}
           {item ? ' · ' + bytesText(item.blob.size) : ''}
           {bill != null
-            ? (item?.batchCost != null ? ' · 本批约 $' : ' · 图像阶段约 $') + bill.toFixed(5)
+            ? (item?.batchCost != null ? tr(' · 本批约 $') : tr(' · 图像阶段约 $')) + bill.toFixed(5)
             : ''}
           {transparency ? ' · ' + transparency : ''}
         </span>
         <div className="row">
-          <button className="icon" aria-label="上一个" onClick={() => step(-1)}>
+          <button className="icon" aria-label={tr('上一个')} onClick={() => step(-1)}>
             <ChevronLeft />
           </button>
-          <button className="icon" aria-label="下一个" onClick={() => step(1)}>
+          <button className="icon" aria-label={tr('下一个')} onClick={() => step(1)}>
             <ChevronRight />
           </button>
         </div>
@@ -1086,13 +1104,13 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
               }}
             >
               {p === '对比' ? <ArrowLeftRight /> : p === '生成信息' ? <SlidersHorizontal /> : null}
-              {p}
+              {tr(p)}
             </button>
           ))}
         </div>
       )}
       {warning && (
-        <p className={warning === '图片已复制' ? 'muted' : 'danger'} role="status">
+        <p className={warning === tr('图片已复制') ? 'muted' : 'danger'} role="status">
           {warning}
         </p>
       )}
@@ -1108,7 +1126,7 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
             >
               <Picture src={a.thumb || a.blob} lazy />
               <span>{a.title || a.prompt}</span>
-              <small>{new Date(a.created).toLocaleDateString()}</small>
+              <small>{new Date(a.created).toLocaleDateString(language())}</small>
             </button>
           ))}
         </div>
@@ -1131,7 +1149,7 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
       <p>{item?.prompt || sample.prompt}</p>
       <div className="row wrap between">
         <div className="row wrap">
-          <CopyButton text={item?.prompt || sample.prompt} label="复制提示词" />
+          <CopyButton text={item?.prompt || sample.prompt} label={tr('复制提示词')} />
           {item && (
             <button
               className="link"
@@ -1151,13 +1169,13 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
                           format: 'png',
                         })
                   await navigator.clipboard.write([new ClipboardItem({ [type]: blob })])
-                  setWarning('图片已复制')
+                  setWarning(tr('图片已复制'))
                 } catch {
-                  setWarning('浏览器未允许复制图片，请使用下载。')
+                  setWarning(tr('浏览器未允许复制图片，请使用下载。'))
                 }
               }}
             >
-              复制图片
+              {tr('复制图片')}
             </button>
           )}
         </div>
@@ -1169,7 +1187,7 @@ function Canvas({ item, items, sample, advanced, onSelect, step, actions }: Prop
 export default function Viewer(props: Props) {
   return (
     <Modal
-      title={props.item?.title || (props.item ? '作品详情' : props.sample.title)}
+      title={props.item?.title || (props.item ? tr('作品详情') : props.sample.title)}
       onClose={props.onClose}
       wide
     >

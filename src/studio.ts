@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import { projectName } from './storage'
 import { fullArtwork } from './gallery'
 export {
@@ -63,7 +64,15 @@ export const samples = [
     '远山入墨',
     '层叠的青绿山峦隐没在水墨烟岚中，一轮朱红的太阳悬在山谷上方。平静水面有一叶小舟，近处松枝与山石，宣纸肌理，传统中国山水画，留白克制，无题字。',
   ],
-].map(([file, title, prompt]) => ({ url: '/examples/' + file + '.webp', title, prompt }))
+].map(([file, title, prompt]) => ({
+  url: '/examples/' + file + '.webp',
+  get title() {
+    return tr(title)
+  },
+  get prompt() {
+    return tr(prompt)
+  },
+}))
 
 export type Artwork = {
   id: string
@@ -124,7 +133,7 @@ export async function staticImage(blob: Blob) {
   const doc = new DOMParser().parseFromString(xml, 'image/svg+xml')
   const root = doc.documentElement
   if (root.localName !== 'svg' || root.namespaceURI !== 'http://www.w3.org/2000/svg')
-    throw new Error('SVG 格式不正确，已停止载入。')
+    throw new Error(tr('SVG 格式不正确，已停止载入。'))
   for (const element of doc.querySelectorAll('*'))
     for (const attr of [...element.attributes]) {
       if (/url\s*\(/i.test(attr.value) && !/^url\(#[\w.-]+\)$/.test(attr.value))
@@ -141,7 +150,7 @@ export async function download(item: Artwork) {
       (item.title || projectName + '-' + item.id.slice(0, 8)) + '.' + item.settings.output_format,
     )
   } catch {
-    alert('下载失败，请解锁作品库并重试。')
+    alert(tr('下载失败，请解锁作品库并重试。'))
   }
 }
 

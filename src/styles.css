@@ -780,7 +780,7 @@ kbd {
 .helpButton {
   position: absolute;
   color: var(--muted);
-  left: 32px;
+  right: 0;
   top: 0;
   width: 21px;
   height: 21px;

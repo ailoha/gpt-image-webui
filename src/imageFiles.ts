@@ -1,7 +1,8 @@
+import { tr } from './i18n.ts'
 export function png(canvas: HTMLCanvasElement, type = 'image/png') {
   return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob(
-      (file) => (file ? resolve(file) : reject(new Error('浏览器无法导出图片，请缩小尺寸。'))),
+      (file) => (file ? resolve(file) : reject(new Error(tr('浏览器无法导出图片，请缩小尺寸。')))),
       type,
       0.97,
     ),
@@ -10,12 +11,12 @@ export function png(canvas: HTMLCanvasElement, type = 'image/png') {
 
 function drawing(width: number, height: number) {
   if (!width || !height || width * height > 16_777_216)
-    throw new Error('画布过大。请将输出调整到 1,677 万像素以内。')
+    throw new Error(tr('画布过大。请将输出调整到 1,677 万像素以内。'))
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) throw new Error('浏览器无法创建画布。')
+  if (!ctx) throw new Error(tr('浏览器无法创建画布。'))
   return ctx
 }
 
@@ -30,7 +31,7 @@ export async function metadataFree(image: File, edge?: number) {
     ctx.imageSmoothingQuality = 'high'
     ctx.drawImage(source, 0, 0, ctx.canvas.width, ctx.canvas.height)
     const converted = await png(ctx.canvas, image.type)
-    if (converted.size >= 50_000_000) throw new Error('重编码后文件超过 50 MB，请缩小图片。')
+    if (converted.size >= 50_000_000) throw new Error(tr('重编码后文件超过 50 MB，请缩小图片。'))
     return new File([converted], 'clean.' + converted.type.slice(6), { type: converted.type })
   } finally {
     source.close()
@@ -65,7 +66,7 @@ export async function preserveOutside(image: File, mask: File, output: Blob): Pr
     const [base, coverage, edited] = bitmaps
     const { width, height } = base
     if (bitmaps.some((bitmap) => bitmap.width !== width || bitmap.height !== height))
-      throw new Error('返回尺寸与首图不同，无法严格保留未选区域。')
+      throw new Error(tr('返回尺寸与首图不同，无法严格保留未选区域。'))
     const ctx = drawing(width, height)
     const buffer = drawing(width, Math.min(height, 128))
     ctx.drawImage(edited, 0, 0)

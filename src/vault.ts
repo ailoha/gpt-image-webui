@@ -1,7 +1,4 @@
-import { storageKeys } from './storage.ts'
-
 const encoder = new TextEncoder()
-export const VAULT = storageKeys.key
 type Sealed = { salt: string; iv: string; cipher: string }
 
 function encode(bytes: Uint8Array) {

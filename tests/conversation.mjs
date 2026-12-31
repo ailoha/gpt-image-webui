@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { createServer } from 'vite'
+import { createServer, mockProvider, login, secret } from './site.mjs'
 
 // Keep requests completely offline. Only local app files go to the Vite server.
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -42,7 +42,6 @@ async function exercise(width, height) {
   })
   const page = await context.newPage()
   page.setDefaultTimeout(6500)
-  const key = 'mock-qa-conversation-key'
   const calls = [],
     errors = []
   const usage = {
@@ -58,49 +57,13 @@ async function exercise(width, height) {
   let fixtures = []
   page.on('dialog', (d) => d.accept())
   page.on('pageerror', (e) => errors.push(e.message))
-  await context.route('**/*', async (route) => {
-    const req = route.request(),
-      url = new URL(req.url())
-    if (url.origin === origin && !req.headers().authorization) return route.continue()
-    if (
-      url.origin !== 'https://api.openai.com' ||
-      !['/v1/images/generations', '/v1/images/edits', '/v1/responses', '/v1/models'].includes(url.pathname)
-    ) {
-      errors.push('unexpected destination ' + url.origin + url.pathname)
-      return route.abort()
-    }
+  await mockProvider(context, origin, errors, async (req, url) => {
     const id = 'req_mock_' + (calls.length + 1)
-    const headers = {
-      'access-control-allow-origin': origin,
-      'access-control-allow-methods': 'GET, POST, OPTIONS',
-      'access-control-allow-headers':
-        'content-type,authorization,x-client-request-id,openai-project,openai-organization',
-      'access-control-expose-headers': 'x-request-id',
-      'x-request-id': id,
-    }
-    if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 })
-    const h = req.headers()
-    if (
-      h.authorization !== 'Bearer ' + key ||
-      h.referer ||
-      h.cookie ||
-      h['openai-project'] !== 'proj_Test' ||
-      h['openai-organization'] !== 'org_Test' ||
-      !h['x-client-request-id']
-    ) {
-      errors.push('unexpected auth, project, organization or tracking headers')
-      return route.abort()
-    }
-    if (url.pathname === '/v1/models') return route.fulfill({ headers, json: { data: [{ id: model }] } })
-    const raw = req.postDataBuffer()
-    if (!raw || raw.includes(key)) {
-      errors.push('invalid request body')
-      return route.abort()
-    }
+    const headers = { 'x-request-id': id }
+    if (url.pathname === '/v1/models') return Response.json({ data: [{ id: model }] }, { headers })
+    const h = Object.fromEntries(req.headers)
     const multipart = h['content-type'].startsWith('multipart/form-data')
-    const body = multipart
-      ? await new Response(raw, { headers: { 'content-type': h['content-type'] } }).formData()
-      : req.postDataJSON()
+    const body = multipart ? await req.formData() : await req.json()
     const i = calls.length
     const image = fixtures[i % fixtures.length]
     calls.push({ body, path: url.pathname, id, client: h['x-client-request-id'], image })
@@ -116,22 +79,21 @@ async function exercise(width, height) {
           quality: 'high',
           size: '1024x1024',
         })
-      return route.fulfill({
-        headers,
-        json: {
+      return Response.json(
+        {
           id: 'resp_mock_' + i,
           model: body.model,
           output,
           usage: { input_tokens: 10, output_tokens: 21, total_tokens: 31 },
           ...(body.tools && { tool_usage: { image_gen: usage } }),
         },
-      })
+        { headers },
+      )
     }
     const fmt = multipart ? body.get('output_format') : body.output_format
     if (fmt !== 'png') errors.push('unexpected image format')
-    return route.fulfill({
-      headers,
-      json: {
+    return Response.json(
+      {
         model,
         created: Math.floor(Date.now() / 1000),
         usage,
@@ -145,7 +107,8 @@ async function exercise(width, height) {
             ? [{ b64_json: image.slice(0, 56) }, { b64_json: image }]
             : [{ b64_json: image, encrypted_edit_state: 'state-' + id }],
       },
-    })
+      { headers },
+    )
   })
   const btn = (name, src = page) => src.getByRole('button', { name, exact: typeof name === 'string' })
   const click = async (name, src = page) => btn(name, src).click()
@@ -198,6 +161,7 @@ async function exercise(width, height) {
   }
   try {
     await page.goto(origin)
+    await login(page)
     await prompt.waitFor()
     fixtures = await page.evaluate(() =>
       ['#ff3300', '#0000ff', '#009988'].map((color) => {
@@ -210,14 +174,10 @@ async function exercise(width, height) {
       }),
     )
     await click('高级模式')
-    await click('配置 API Key')
-    await page.getByPlaceholder('sk-…').fill(key)
-    await dialog.locator('summary').filter({ hasText: '连接与安全设置' }).click()
-    await dialog.getByLabel(/Organization ID/).fill('org_Test')
-    await dialog.getByLabel(/Project ID/).fill('proj_Test')
+    await click('访问与设置')
     await click('检测连接')
-    await dialog.getByText(/模型列表可见/).waitFor()
-    await click('仅本次使用')
+    await dialog.getByText(/可见模型/).waitFor()
+    await click('关闭', dialog)
     await dialog.waitFor({ state: 'hidden' })
     await page.getByLabel('模型', { exact: true }).selectOption(model)
     await click(/高级设置/)
@@ -350,7 +310,7 @@ async function exercise(width, height) {
       .waitFor()
     await layout('request history')
     const storage = await page.evaluate(() => JSON.stringify(localStorage))
-    assert.ok(!storage.includes('state-req_mock_') && !storage.includes(key))
+    assert.ok(!storage.includes('state-req_mock_') && !storage.includes(secret))
     assert.equal(new Set(calls.map((c) => c.client)).size, calls.length)
     assert.deepEqual(errors, [])
     console.log(

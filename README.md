@@ -1,53 +1,96 @@
 # gpt-image-webui
 
-[打开网站](https://gpt-image-webui-ailoha.vercel.app) · [GitHub 仓库](https://github.com/ailoha/gpt-image-webui)
+**English** · [简体中文](README.zh-CN.md)
 
-用 GPT Image 2.6 生成图片、标注参考图、反复编辑和管理本机作品。简体中文界面，支持浅色与深色、桌面和手机。
+A self-hosted studio for GPT Image 2.6. Generate 4K images, edit with references and masks, and keep an encrypted gallery in your browser. Run it on Vercel with your own OpenAI project. No database or separate auth service required.
 
-首次打开为**普通模式**，常用的模型、分辨率、画质和参考图在创作台直接可选。右上角切到**高级模式**可使用局部重绘、多轮续编、对话创作、批量队列、参数对比、用量与预算、多组密钥和作品库备份。
+[Open the maintainer’s private instance](https://gpt-image.ailoha.com) · [Deploy your own](#deploy-on-vercel) · [Local development](#local-development)
 
-[普通与高级模式操作指南](docs/workflows.md) 包含常用操作、数据保存范围与计费提醒。
+![The studio in English with a prompt, resolution presets and the inspiration gallery](docs/studio-en.jpg)
 
-[使用与 API 研究指南](docs/api.md) 包含 Pro 赠送额度、两款模型的选择、实际请求、格式和尺寸限制、计费示例、数据去向与排错说明。
+## Deploy on Vercel
 
-## 第一次使用
+**Password protection is recommended.** This button creates your own copy and asks for two values.
 
-1. 在 [OpenAI API 平台](https://platform.openai.com/settings/organization/billing/credit-grants) 选择已领取赠送额度的组织，为个人项目创建[受限 Key](https://platform.openai.com/api-keys)，开放 Images 生成和编辑权限。模型列表的读取权限只用于可选的连接检测。对话创作和 AI 助手另需 Responses 及主模型权限。
-2. 在网站右上角点击钥匙，手动输入 Key。默认仅在本页使用。如需保存，请设置独立解锁口令。可以随时锁定或清除。
-3. 在灵感画廊选图并点击「使用提示词」，或从空白提示词开始。生成前检查张数、画质与输出费用。上传参考图后自动切到编辑，支持拖放、粘贴和首图标注。
-4. 下载重要的图片。作品库默认在本机保存成图、提示词与参数，可关闭新作品的持久化，或用独立口令加密本机作品库。
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ACCESS_PASSWORD&envDescription=Use%20a%20project%20API%20key%20and%20a%20separate%20site%20password%20of%20at%20least%2012%20characters.&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.md%23environment-variables)
 
-## 选择分辨率
+1. Create a dedicated [OpenAI project key](https://platform.openai.com/api-keys) with image generation and editing access. Check the [organization and available credits](https://platform.openai.com/settings/organization/billing/credit-grants).
+2. Enter it as `OPENAI_API_KEY` in Vercel. Set `ACCESS_PASSWORD` to a separate random password of 12–256 characters. Keep both out of Git, browser code and `VITE_*` variables.
+3. Deploy, open the new site and sign in. Under **Settings → Test connection**, you can check the model list without generating an image. This optional check requires model read access and cannot verify billing or image permissions.
+4. Start with one low-quality 1024 × 1024 image. Review [project usage](https://platform.openai.com/usage) after your first request.
 
-- 点击「4K 横版」或「4K 竖版」直接选用 3840 × 2160 或 2160 × 3840。两款 GPT Image 2.6 模型的生成和编辑都可选择。
-- 也可以先选画面比例，再在「分辨率」里选具体像素尺寸。点「最高」可保持比例并用满该比例允许的尺寸，例如方图为 2880 × 2880。切换预设比例时保留档位。
-- 画质与分辨率独立设置。分辨率下拉菜单还提供自动和自定义宽高。生成结果及作品详情会显示浏览器读取到的实际像素尺寸。GIF 和 SVG 的规则见[分辨率与格式说明](docs/api.md#分辨率选择)。
+<details>
+<summary>Deploy a public instance without sign-in</summary>
 
-## 架构与边界
+**Anyone who can reach this deployment can spend your OpenAI credits.** Use a separate project, monitor costs and apply platform rate limits. The browser budget and the app’s per-instance limits cannot enforce a shared spending cap.
 
-- React、TypeScript 和 Vite 构建的静态站点，无站点后端、追踪脚本或托管的共享密钥。Vercel 负责静态文件。浏览器必须能直接访问 `api.openai.com`。生产站点的 CSP 仅允许向该 API 建立脚本网络连接。
-- API 调用会使用所填 Key 对应组织的额度，赠送额度用完可能继续扣除已购余额。站点不读取组织账单，也不会自动重试。停止等待后，服务端可能仍会计费。
-- 建议仅在可信个人设备和可信部署上使用。Key 在解锁后对浏览器运行环境可见，不能防御恶意扩展和恶意站点更新。长期为多人提供服务时请采用后端托管密钥、用户认证与支出限制，参考 [OpenAI 密钥安全指导](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)。
-- 仅在勾选保存后，使用 Web Crypto、独立随机盐、PBKDF2-SHA256 与 AES-256-GCM 加密密钥并写入 localStorage。创作参数和主题明文保存在 localStorage，作品库和手动暂存的任务使用 IndexedDB。保存参考图、编辑状态与加密作品库均可单独设置。导出的备份不加密。请勿在提示词等普通输入框填写 Key。数据按设备、浏览器和站点域名隔离。
-- 画廊为预制的 AI 示例图，提示词可供改写。生成结果具有随机性，示例图未使用访问者的 API 额度。
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ALLOW_PUBLIC_ACCESS&envDescription=Enter%20a%20project%20API%20key%20and%20set%20ALLOW_PUBLIC_ACCESS%20to%20true.%20All%20visitors%20can%20spend%20your%20credits.&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.md%23environment-variables)
 
-## 运行与验证
+Enter your project key and type `true` for `ALLOW_PUBLIC_ACCESS`. Leave password and GitHub credentials unset. Public mode limits each image request to one output, standard moderation and local inputs. It disables remote references, resumable edit sessions, custom SVG authoring models, temporary uploads and model listing. Repeated requests still cost money.
 
-使用 Node.js 24 和 npm。
+</details>
+
+## Use the studio
+
+- **Basic** covers prompts, references, aspect ratio, resolution, quality and format. Select **4K landscape** for 3840 × 2160 or **4K portrait** for 2160 × 3840. **Max** keeps the selected ratio. A square goes up to 2880 × 2880.
+- **Advanced** adds masks, local compositing, multi-turn edits, chat, reusable prompt templates, queue controls, parameter comparisons and spending estimates. Queued jobs use individual API calls at standard rates. Project permissions determine which features are available.
+- **Language** defaults to English. Use the globe on the sign-in page or **Settings → Interface language** to choose English, 简体中文, 繁體中文, 日本語 or Español. The selection stays in this browser on this domain. Switching languages leaves your prompt and active jobs intact.
+- **Gallery** stores new work locally by default. In Advanced mode, **Gallery → Storage & backup** lets you encrypt it or transfer a backup between devices or domains. Backups are unencrypted. Protect them and keep the gallery passphrase separate from the sign-in password.
+
+## Environment variables
+
+Use **Vercel → Project → Settings → Environment Variables**. Scope real credentials to Production and mark them sensitive where appropriate. **Redeploy after changing variables.** Review old deployment URLs if changing access modes or rotating secrets.
+
+| Variable | Purpose |
+| --- | --- |
+| `OPENAI_API_KEY` | Required for generation. Used only by the server. |
+| `ACCESS_PASSWORD` | Enables password sign-in. Use a random password, distinct from the API key. |
+| `ALLOW_PUBLIC_ACCESS` | Public access requires exactly `true` and no password or GitHub credentials. An absent or conflicting access configuration locks the site. |
+| `SITE_ORIGIN` | For GitHub sign-in, the canonical HTTPS origin, e.g. `https://studio.example.com`. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_USER_ID` | For GitHub sign-in. The allowed user ID is numeric. |
+| `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` | Optional routing headers for projects that require them. |
+| `OPENAI_TEXT_MODELS` | Optional comma-separated allowlist for prompt assistance and chat. Defaults to `gpt-5.4-mini,gpt-5.4`. Requires Responses API access. |
+| `SESSION_SECRET`, `SESSION_VERSION` | Optional additional signing secret and session version. Change the version and redeploy to invalidate old cookies on the new deployment. |
+
+### GitHub sign-in
+
+1. Deploy first to get a stable HTTPS address. Register a [GitHub OAuth app](https://github.com/settings/applications/new) or a GitHub App with user authorization. No repository permissions are needed.
+2. Set the homepage to your origin. Set the callback URL to **`https://studio.example.com/api/auth?op=callback`**, replacing the example domain. Keep the query string.
+3. Set `SITE_ORIGIN` and all three `GITHUB_*` values above. Get the account’s numeric `id` from `https://api.github.com/users/YOUR_USERNAME`. Only that ID can enter via GitHub. Other GitHub accounts are denied.
+4. Keep `ACCESS_PASSWORD` for a second sign-in method or remove it for GitHub-only access. Remove `ALLOW_PUBLIC_ACCESS` and redeploy. GitHub sign-in always returns to the canonical domain.
+
+## Request path and privacy
+
+```text
+Browser → /api/auth   → password check or GitHub sign-in
+Browser → /api/studio → OpenAI Images, Responses or Uploads API
+```
+
+The browser calls the same origin. Vercel Functions authenticate each request, check supported operations and parameters, and add the server key. OpenAI receives the server’s outbound connection. Requests, prompts, reference images and results pass through the deployment. The app does not create a server-side gallery or intentionally log request bodies. Hosting and provider policies still apply. Follow [OpenAI key safety guidance](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety).
+
+- Private sessions use signed, HttpOnly cookies for 12 hours. Signing out clears this browser’s cookie and closes the workspace across tabs. Idle sign-out is optional. Shared passwords grant the same access to everyone who knows them.
+- Image results and live previews stream through the function. For inputs approaching the [Vercel request limit](https://vercel.com/docs/functions/limitations), private sites ask before sending the original in parts via [OpenAI Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create). This needs file permissions. The app requests deletion after use and sets one-hour file expiry. To avoid temporary uploads, resize references locally. Large text or edit states must still fit a single request.
+- Drafts, usage and preferences are local. The gallery passphrase protects saved gallery data and parked jobs. It does not encrypt exports, drafts or browser settings. The old version’s browser keys are never imported. Use **Remove old key** on the original domain if needed.
+- Stopping a job cannot guarantee cancellation upstream. Verify charges before retrying. Hosting limits and API availability vary. Restrict deployment access and collection of personal data to your needs.
+
+## Local development
+
+Use Node.js 24 and npm. Copy the example configuration and fill in your own key and password in `.env.local`.
 
 ```sh
 git clone https://github.com/ailoha/gpt-image-webui.git
 cd gpt-image-webui
 npm ci
+cp .env.example .env.local
 npm run dev
 ```
+
+Open the loopback URL printed by Vite. The development and preview servers run the same API handlers locally. Keep them on localhost. A static copy of `dist/` alone lacks the API functions.
 
 ```sh
 npm test
 npm run build
-npm run test:ui
+npm run preview
 ```
 
-单元测试用本地响应覆盖 API、计价与加密逻辑。浏览器测试需要本机安装 Chrome，使用临时浏览器配置和模拟响应，覆盖桌面与触屏尺寸、密钥操作、生成、编辑、下载、历史、错误和流式预览。另覆盖遮罩合成、历史迁移、加密与恢复、续编与对话、并发队列、预算及自动锁定。测试无需 API Key。可用 `npm run check` 连续完成上述三步。
-
-部署时按 `vercel.json` 执行测试和生产构建，发布 `dist/`。不要在 Git、Vercel 或 `VITE_*` 环境变量中存放个人密钥。
+`npm run check` runs the unit tests, production build and Chrome browser suites with simulated providers. It requires Chrome but no API key. Vercel runs the unit tests and build. See the [API guide](docs/api.md) and [workflow guide](docs/workflows.md) in Chinese for parameter examples and editing workflows.

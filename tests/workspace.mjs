@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
-import { createServer } from 'vite'
+import { createServer, mockProvider, login, password, secret } from './site.mjs'
 import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const origin = 'http://127.0.0.1:5296'
@@ -38,40 +38,25 @@ async function run(width) {
   let parallel = 0,
     max = 0,
     accept = true
-  const secrets = ['mock-account-first', 'mock-account-second']
   let failNext = false
-  const wire = async (r) => {
-    const req = r.request(),
-      url = new URL(req.url())
-    if (url.origin === origin && !req.headers().authorization) return r.continue()
-    if (url.origin !== 'https://api.openai.com' || url.pathname !== '/v1/images/generations') {
-      errors.push('Unexpected origin/path ' + url.origin + url.pathname)
-      return r.abort()
+  await mockProvider(context, origin, errors, async (req, url) => {
+    if (url.pathname !== '/v1/images/generations') {
+      errors.push(url.pathname)
+      throw Error()
     }
-    const headers = {
-      'access-control-allow-origin': origin,
-      'access-control-allow-headers':
-        'content-type,authorization,x-client-request-id,openai-organization,openai-project',
-      'access-control-allow-methods': 'POST,OPTIONS',
-      'access-control-expose-headers': 'x-request-id',
-    }
-    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers })
-    const i = secrets.findIndex((k) => 'Bearer ' + k === req.headers().authorization)
-    if (i < 0) errors.push('invalid auth')
-    const b = req.postDataJSON()
-    calls.push({ prompt: b.prompt, model: b.model, i })
-    headers['x-request-id'] = 'req_mock_' + calls.length
+    const b = await req.json()
+    calls.push({ prompt: b.prompt, model: b.model })
+    const headers = { 'x-request-id': 'req_mock_' + calls.length }
     if (failNext) {
       failNext = false
-      return r.fulfill({ status: 429, headers, json: { error: { code: 'rate_limit_exceeded' } } })
+      return Response.json({ error: { code: 'rate_limit_exceeded' } }, { status: 429, headers })
     }
     parallel++
     max = Math.max(max, parallel)
     await new Promise((done) => setTimeout(done, 290))
     parallel--
-    return r.fulfill({
-      headers,
-      json: {
+    return Response.json(
+      {
         model: b.model,
         quality: b.quality,
         size: b.size,
@@ -88,9 +73,9 @@ async function run(width) {
           total_tokens: 11,
         },
       },
-    })
-  }
-  await context.route('**/*', wire)
+      { headers },
+    )
+  })
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('dialog', (d) => {
     confirms.push(d.message())
@@ -119,6 +104,11 @@ async function run(width) {
     page.waitForFunction((n) => document.querySelectorAll('.generated button').length === n, n)
   try {
     await page.goto(origin)
+    await page.getByLabel('访问密码', { exact: true }).waitFor()
+    await page.waitForFunction(() => document.querySelector('.access-art img')?.naturalWidth)
+    await fit('login')
+    await shot('login')
+    await login(page)
     await b('普通模式').waitFor()
     assert.equal(await b('普通模式').getAttribute('aria-pressed'), 'true')
     await page.waitForFunction(() => document.querySelector('.stage img')?.naturalWidth)
@@ -137,12 +127,6 @@ async function run(width) {
     await fit('templates')
     await click('使用这段提示词')
     assert((await page.locator('#prompt').inputValue()).includes('a moon'))
-    await click('配置 API Key')
-    await page.getByPlaceholder('sk-…').fill(secrets[0])
-    await page.getByText('在此浏览器加密保存 Key').click()
-    await page.getByPlaceholder(/^至少 8/).fill('fake-first-password')
-    await click('保存并使用')
-    await b('管理 API Key').waitFor()
     await click('用量与预算')
     await b('预算设置').waitFor()
     await fit('usage')
@@ -205,10 +189,6 @@ async function run(width) {
     await page.evaluate(() => window.releaseRead())
     await dialog.getByText(/已暂存 2 项/).waitFor()
     await page.reload()
-    await click('解锁 API Key')
-    await page.getByPlaceholder('解锁已保存的 API Key').fill('fake-first-password')
-    await click('解锁密钥')
-    await dialog.waitFor({ state: 'hidden' })
     await openTasks()
     await dialog.getByText('暂存与恢复').click()
     await click('恢复到空队列')
@@ -318,55 +298,33 @@ async function run(width) {
     await click('保存预算')
     await close()
     await page.getByRole('combobox', { name: '画质', exact: true }).selectOption('max')
-    await click('管理 API Key')
-    await click('新增配置')
-    await fill('配置名称', 'Second')
-    await page.getByPlaceholder('sk-…').fill(secrets[1])
-    await click('仅本次使用')
-    await dialog.waitFor({ state: 'hidden' })
-    await b('管理 API Key').waitFor()
-    assert.equal(await page.getByRole('combobox', { name: '画质', exact: true }).inputValue(), 'high')
-    await click(/生成图像/)
-    await results(8)
-    assert.equal(calls.at(-1).i, 1)
-    await click('管理 API Key')
-    await page.getByLabel('密钥配置').selectOption('main')
-    await page.getByPlaceholder('解锁已保存的 API Key').fill('fake-first-password')
-    await click('解锁密钥')
-    await dialog.waitFor({ state: 'hidden' })
-    await b('管理 API Key').waitFor()
-    assert.equal(await page.getByRole('combobox', { name: '画质', exact: true }).inputValue(), 'max')
-    await click('管理 API Key')
-    await dialog.locator('summary').click()
-    await page.getByLabel('空闲自动锁定').selectOption('5')
-    await click('保存并使用')
-    await dialog.waitFor({ state: 'hidden' })
+    await click('访问与设置')
+    await page.getByLabel('空闲自动退出').selectOption('5')
+    await shot('account')
+    await close()
     await page.evaluate(() => {
       const original = Date.now
       Date.now = () => original() + 310000
       document.dispatchEvent(new Event('visibilitychange'))
       Date.now = original
     })
-    await click('解锁 API Key')
-    await page.getByPlaceholder('解锁已保存的 API Key').fill('fake-first-password')
-    await click('解锁密钥')
-    await dialog.waitFor({ state: 'hidden' })
+    await b('进入工作台').waitFor()
+    await login(page)
+    assert.equal(await page.getByRole('combobox', { name: '画质', exact: true }).inputValue(), 'max')
     const other = await context.newPage()
     await other.goto(origin)
-    await b('解锁 API Key', other).click()
-    await other.getByPlaceholder('解锁已保存的 API Key').fill('fake-first-password')
-    await b('解锁密钥', other).click()
-    await b('管理 API Key', other).waitFor()
-    await click('管理 API Key')
-    await click('立即锁定')
-    await b('解锁 API Key', other).waitFor()
+    await b('访问与设置', other).waitFor()
+    await click('访问与设置')
+    await click('退出登录')
+    await b('进入工作台', other).waitFor()
     const data = await page.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage))
-    for (const secret of [...secrets, 'fake-first-password']) assert(!data.includes(secret))
+    for (const value of [secret, password]) assert(!data.includes(value))
     await other.close()
-    await click('解锁 API Key')
+    await login(page)
+    await click('访问与设置')
     await page.locator('dialog summary').first().click()
     await click('清除本站所有本地数据')
-    await b('配置 API Key').waitFor()
+    await b('普通模式').waitFor()
     assert.equal(
       await page.evaluate(
         () => Object.keys(localStorage).filter((k) => /request\/|:key:v1/.test(k)).length,
@@ -376,7 +334,7 @@ async function run(width) {
     assert.deepEqual(errors, [])
     console.log(
       width,
-      'templates, budget, pause, sort, queue, combinations, ZIP, retry, cost records, profiles, locking, clear OK',
+      'templates, budget, pause, sort, queue, combinations, ZIP, retry, cost records, sign in, idle logout, cross-tab logout, clear OK',
     )
   } catch (e) {
     console.log(

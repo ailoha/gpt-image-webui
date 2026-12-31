@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import { useState } from 'react'
 import { ArrowLeftRight, ChevronDown, Ellipsis, Info, Scan } from 'lucide-react'
 import { Modal } from './ui'
@@ -75,11 +76,11 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
   const options: [string, string][] =
     manual && !ratio
       ? maximum
-        ? [[maximum, '最高 · ' + pretty(maximum)]]
+        ? [[maximum, tr('最高 · ') + pretty(maximum)]]
         : []
       : gif
-        ? [[current.gif, pretty(current.gif) + ' / 帧']]
-        : levels.map((l) => [current[l], labels[l] + ' · ' + pretty(current[l])])
+        ? [[current.gif, pretty(current.gif) + tr(' / 帧')]]
+        : levels.map((l) => [current[l], tr(labels[l]) + ' · ' + pretty(current[l])])
   function choose(value: string) {
     setLock(undefined)
     setManualSize(undefined)
@@ -105,11 +106,11 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
     const short = Math.max(step, Math.round((horizontal ? +edge / lock : +edge * lock) / step) * step)
     input(horizontal ? edge + 'x' + short : short + 'x' + edge)
   }
-  const label = gif ? '帧分辨率' : svg ? '参考分辨率' : '分辨率'
+  const label = gif ? tr('帧分辨率') : svg ? tr('参考分辨率') : tr('分辨率')
   return (
     <div className="group resolution">
       <div className="row between">
-        <span>画面比例</span>
+        <span>{tr('画面比例')}</span>
         {!gif && (
           <div className="quick4k">
             <button
@@ -118,7 +119,7 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
               onClick={() => choose(landscape4K)}
               title="3840 × 2160 · 16:9"
             >
-              4K 横版
+              {tr('4K 横版')}
             </button>
             <button
               type="button"
@@ -126,7 +127,7 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
               onClick={() => choose(portrait4K)}
               title="2160 × 3840 · 9:16"
             >
-              4K 竖版
+              {tr('4K 竖版')}
             </button>
           </div>
         )}
@@ -149,7 +150,9 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
         <button
           type="button"
           aria-label={
-            extra || !ratio ? '更多比例，当前' + (auto ? '自动' : aspectName || '自定义') : '更多'
+            extra || !ratio
+              ? tr('更多比例，当前') + (auto ? tr('自动') : aspectName || tr('自定义'))
+              : tr('更多')
           }
           aria-expanded={more}
           aria-pressed={Boolean(extra || !ratio)}
@@ -158,7 +161,7 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
           <span>
             <Ellipsis />
           </span>
-          {auto ? '自动' : extra ? aspectName : !ratio ? '自定' : '更多'}
+          {auto ? tr('自动') : extra ? aspectName : !ratio ? tr('自定') : tr('更多')}
         </button>
       </div>
       {more && (
@@ -179,13 +182,13 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
           {!gif && (
             <div className="row wrap presetScene">
               <span className="selectBox fill">
-                <select aria-label="使用场景" value="" onChange={(e) => choose(e.target.value)}>
+                <select aria-label={tr('使用场景')} value="" onChange={(e) => choose(e.target.value)}>
                   <option value="" disabled>
-                    按用途选择尺寸
+                    {tr('按用途选择尺寸')}
                   </option>
                   {scenes.map(([label, v]) => (
                     <option key={label} value={v}>
-                      {label} · {pretty(v)}
+                      {tr(label)} · {pretty(v)}
                     </option>
                   ))}
                 </select>
@@ -198,7 +201,7 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
                   disabled={auto || !!sizeError(size, false)}
                   onClick={togglePin}
                 >
-                  {pinned ? '取消收藏' : '收藏尺寸'}
+                  {pinned ? tr('取消收藏') : tr('收藏尺寸')}
                 </button>
               )}
             </div>
@@ -217,7 +220,12 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
       <div className="resRow">
         <span className="row">
           <label htmlFor="resolution">{label}</label>
-          <button type="button" className="resHelp" aria-label="分辨率说明" onClick={() => setInfo(true)}>
+          <button
+            type="button"
+            className="resHelp"
+            aria-label={tr('分辨率说明')}
+            onClick={() => setInfo(true)}
+          >
             <Info />
           </button>
         </span>
@@ -236,8 +244,8 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
                 {text}
               </option>
             ))}
-            <option value="auto">自动 · 由模型决定</option>
-            <option value="custom">自定义宽高</option>
+            <option value="auto">{tr('自动 · 由模型决定')}</option>
+            <option value="custom">{tr('自定义宽高')}</option>
           </select>
           <ChevronDown />
         </span>
@@ -246,11 +254,11 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
             type="button"
             className="maxSize"
             disabled={!maximum}
-            title={maximum ? '保持比例，选用 ' + pretty(maximum) : '请先选择画面比例或输入有效宽高'}
+            title={maximum ? tr('保持比例，选用 ') + pretty(maximum) : tr('请先选择画面比例或输入有效宽高')}
             aria-pressed={!!maximum && size === maximum}
             onClick={() => choose(maximum)}
           >
-            最高
+            {tr('最高')}
           </button>
         )}
       </div>
@@ -259,17 +267,17 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
           <Scan />
           <input
             type="number"
-            aria-label="自定义宽度"
+            aria-label={tr('自定义宽度')}
             min={step}
             max={maxEdge}
             step={step}
             value={width}
-            placeholder="宽"
+            placeholder={tr('宽')}
             onChange={(e) => typeEdge(e.target.value, true)}
           />
           <button
-            title="交换宽高"
-            aria-label="交换宽高"
+            title={tr('交换宽高')}
+            aria-label={tr('交换宽高')}
             type="button"
             onClick={() => {
               if (lock) setLock(1 / lock)
@@ -280,12 +288,12 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
           </button>
           <input
             type="number"
-            aria-label="自定义高度"
+            aria-label={tr('自定义高度')}
             min={step}
             max={maxEdge}
             step={step}
             value={height}
-            placeholder="高"
+            placeholder={tr('高度')}
             onChange={(e) => typeEdge(e.target.value, false)}
           />
           px
@@ -293,14 +301,14 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
       )}
       {manual && (
         <div className="row between wrap resExtras">
-          <label className="row" title="按比例联动输入，另一边取整到 16 的倍数">
+          <label className="row" title={tr('按比例联动输入，另一边取整到 16 的倍数')}>
             <input
               type="checkbox"
               checked={!!lock}
               disabled={!validPair && !lock}
               onChange={(e) => setLock(e.target.checked ? w / h : undefined)}
             />
-            锁定比例
+            {tr('锁定比例')}
           </label>
           {validPair && !!sizeError(size, gif) && (
             <button
@@ -314,12 +322,12 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
                 )
               }
             >
-              修正尺寸
+              {tr('修正尺寸')}
             </button>
           )}
           {pro && !gif && (
             <button type="button" className="link" disabled={!!sizeError(size, false)} onClick={togglePin}>
-              {pinned ? '取消收藏' : '收藏尺寸'}
+              {pinned ? tr('取消收藏') : tr('收藏尺寸')}
             </button>
           )}
         </div>
@@ -327,27 +335,28 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
       {!gif && rw > 0 && rh > 0 && (
         <div className="row between wrap resExtras">
           <span>
-            首图 {rw} × {rh}
+            {tr('首图 ')}
+            {rw} × {rh}
           </span>
           <div className="row">
             <button
               type="button"
               className="link"
-              title="使用接近首图实际宽高的合法尺寸"
+              title={tr('使用接近首图实际宽高的合法尺寸')}
               onClick={() => choose(fitSize(rw, rh))}
             >
-              匹配尺寸
+              {tr('匹配尺寸')}
             </button>
             <button
               type="button"
               className="link"
-              title="按首图比例适配当前分辨率，必要时取最近合法宽高"
+              title={tr('按首图比例适配当前分辨率，必要时取最近合法宽高')}
               onClick={() => {
                 const scale = validPair ? Math.max(w, h) / Math.max(rw, rh) : 1
                 choose(fitSize(rw * scale, rh * scale))
               }}
             >
-              跟随比例
+              {tr('跟随比例')}
             </button>
           </div>
         </div>
@@ -355,42 +364,53 @@ export default function Resolution({ size, format, onSize, pro, reference }: Pro
       {pro && validPair && !gif && (
         <div className="row between wrap resExtras">
           <span>
-            {((w * h) / 1e6).toFixed(2)} MP · 上限的 {(((w * h) / maxPixels) * 100).toFixed(1)}%
+            {((w * h) / 1e6).toFixed(2)}
+            {tr(' MP · 上限的 ')}
+            {(((w * h) / maxPixels) * 100).toFixed(1)}%
           </span>
           {manual && !maximum && (
             <button className="link" type="button" onClick={() => choose(fitSize(w, h, true))}>
-              近似比例最高
+              {tr('近似比例最高')}
             </button>
           )}
         </div>
       )}
       {info && (
-        <Modal title="分辨率说明" onClose={() => setInfo(false)}>
+        <Modal title={tr('分辨率说明')} onClose={() => setInfo(false)}>
           <div className="stack help">
             <p>
-              <b>分辨率</b>决定图片的像素宽高，<b>画质</b>控制渲染细节。两项可以分别选择。
+              <b>{tr('分辨率')}</b>
+              {tr('决定图片的像素宽高，')}
+              <b>{tr('画质')}</b>
+              {tr('控制渲染细节。两项可以分别选择。')}
             </p>
             <p>
-              点击「最高」会保留当前画面比例，选取该比例支持的最大尺寸。更换预设比例时会保留分辨率档位。
+              {tr(
+                '点击「最高」会保留当前画面比例，选取该比例支持的最大尺寸。更换预设比例时会保留分辨率档位。',
+              )}
             </p>
             <div className="infobox">
-              横版 4K 为 3840 × 2160，竖版 4K 为 2160 × 3840，正方形最大为 2880 × 2880。
+              {tr('横版 4K 为 3840 × 2160，竖版 4K 为 2160 × 3840，正方形最大为 2880 × 2880。')}
             </div>
             <p>
-              静态图的宽高均须为 16 的倍数，单边最多 3840 像素，长边最多为短边的 3 倍。总像素须在 655,360 至
-              8,294,400 之间。选择「自动」时由模型决定尺寸和比例。
+              {tr(
+                '静态图的宽高均须为 16 的倍数，单边最多 3840 像素，长边最多为短边的 3 倍。总像素须在 655,360 至 8,294,400 之间。选择「自动」时由模型决定尺寸和比例。',
+              )}
             </p>
             <p>
-              更多比例中可按用途选择尺寸。首图比例与 API
-              限制冲突时，会取最接近的合法宽高。锁定比例可联动输入宽高，另一边会按 16 像素取整。
+              {tr(
+                '更多比例中可按用途选择尺寸。首图比例与 API 限制冲突时，会取最接近的合法宽高。锁定比例可联动输入宽高，另一边会按 16 像素取整。',
+              )}
             </p>
-            <p>SVG 的尺寸用于生成参考位图。GIF 按帧计算，另受帧数和总像素限制，建议使用自动尺寸。</p>
+            <p>
+              {tr('SVG 的尺寸用于生成参考位图。GIF 按帧计算，另受帧数和总像素限制，建议使用自动尺寸。')}
+            </p>
             <a
               href="https://developers.openai.com/api/docs/guides/image-generation#size-and-quality-options"
               target="_blank"
               rel="noreferrer"
             >
-              OpenAI 尺寸与画质说明
+              {tr('OpenAI 尺寸与画质说明')}
             </a>
           </div>
         </Modal>

@@ -9,7 +9,6 @@ import {
   interpolate,
   periods,
   readPrompts,
-  scopeId,
   toCsv,
   type RecordRow,
 } from '../src/workflow.ts'
@@ -91,11 +90,4 @@ test('template interpolation and comparison matrix preserve input state and iden
   const f = forecast(output.map((t) => t.settings))
   assert.equal(f.unknown, 2)
   assert.ok(Math.abs(f.subtotal - 0.2634) < 1e-8)
-})
-test('local continuation requires matching key and project and never serializes the token', async () => {
-  const a = await scopeId('local-test-key', 'one', 'proj')
-  assert.equal(a, await scopeId('local-test-key', 'one', 'proj'))
-  assert.notEqual(a, await scopeId('local-test-key', 'one', 'proj2'))
-  assert.notEqual(a, await scopeId('another-test', 'one', 'proj'))
-  assert(!a.includes('local-test-key'))
 })

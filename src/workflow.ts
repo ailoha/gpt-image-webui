@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import { estimate, type Settings, type ApiMeta } from './api.ts'
 import { galleryDatabase } from './storage.ts'
 
@@ -165,25 +166,25 @@ export function checkLimits(
   const p = periods(rows, limits, now)
   const warnings: string[] = []
   for (const [label, max, spent] of [
-    ['每日', limits.daily, p.today.cost],
-    ['每月', limits.monthly, p.month.cost],
+    [tr('每日'), limits.daily, p.today.cost],
+    [tr('每月'), limits.monthly, p.month.cost],
   ] as const) {
     if (max > 0 && (spent >= max || spent + amount > max + 1e-9))
-      return { blocked: label + '本地预算已达上限或不足，请减少任务或调整预算。', warnings }
+      return { blocked: label + tr('本地预算已达上限或不足，请减少任务或调整预算。'), warnings }
   }
-  if (limits.confirm > 0 && amount >= limits.confirm) warnings.push('本次预计输出费达到单次提醒金额')
+  if (limits.confirm > 0 && amount >= limits.confirm) warnings.push(tr('本次预计输出费达到单次提醒金额'))
   if (unknown && [limits.confirm, limits.daily, limits.monthly, limits.amount].some((v) => v > 0))
-    warnings.push(unknown + ' 项费用无法完整预估，可能超过预算')
+    warnings.push(unknown + tr(' 项费用无法完整预估，可能超过预算'))
   if (limits.amount > 0) {
     const percent = ((p.cycle.cost + amount) / limits.amount) * 100
-    if (percent >= 100) warnings.push('预计本期赠额用尽，可能继续消耗已购余额')
+    if (percent >= 100) warnings.push(tr('预计本期赠额用尽，可能继续消耗已购余额'))
     else if (limits.thresholds.some((n) => percent >= n))
-      warnings.push('预计已用本期赠额 ' + percent.toFixed(1) + '%')
+      warnings.push(tr('预计已用本期赠额 ') + percent.toFixed(1) + '%')
   }
   if (limits.expires) {
     const end = new Date(limits.expires + 'T23:59:59').getTime()
-    if (end < now) warnings.push('设置的额度到期日已过')
-    else if (end - now <= 3 * 86400000) warnings.push('本期额度即将到期')
+    if (end < now) warnings.push(tr('设置的额度到期日已过'))
+    else if (end - now <= 3 * 86400000) warnings.push(tr('本期额度即将到期'))
   }
   return { blocked: '', warnings }
 }
@@ -265,10 +266,4 @@ export function combinations<T extends { settings: Settings }>(
         : tasks,
     [base],
   )
-}
-export async function scopeId(key: string, org?: string, project?: string) {
-  const data = new TextEncoder().encode([key, org, project].join('\n'))
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)).slice(0, 16), (v) =>
-    v.toString(16).padStart(2, '0'),
-  ).join('')
 }

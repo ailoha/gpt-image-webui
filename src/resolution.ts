@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 // GPT Image 2.6 still image limits. GIFs have a separate frame budget.
 export const step = 16
 export const maxEdge = 3840
@@ -8,14 +9,14 @@ export const maxAspect = 3
 export function sizeError(size: string, gif: boolean) {
   if (size === 'auto') return ''
   if (typeof size !== 'string' || !/^[1-9]\d{0,3}x[1-9]\d{0,3}$/.test(size)) {
-    return '请输入有效的宽度和高度，如 1536 × 1024。'
+    return tr('请输入有效的宽度和高度，如 1536 × 1024。')
   }
   const [w, h] = size.split('x').map(Number)
-  if (w % step || h % step) return '宽度和高度都需要是 16 的倍数。'
-  if (w > maxEdge || h > maxEdge) return '宽度和高度均不能超过 3840 像素。'
+  if (w % step || h % step) return tr('宽度和高度都需要是 16 的倍数。')
+  if (w > maxEdge || h > maxEdge) return tr('宽度和高度均不能超过 3840 像素。')
   if (!gif) {
-    if (w > h * maxAspect || h > w * maxAspect) return '宽高比须介于 1:3 与 3:1 之间。'
-    if (w * h < minPixels || w * h > maxPixels) return '总像素数须介于 655,360 与 8,294,400 之间。'
+    if (w > h * maxAspect || h > w * maxAspect) return tr('宽高比须介于 1:3 与 3:1 之间。')
+    if (w * h < minPixels || w * h > maxPixels) return tr('总像素数须介于 655,360 与 8,294,400 之间。')
   }
   return ''
 }

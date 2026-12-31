@@ -1,10 +1,11 @@
+import { tr } from './i18n.ts'
 import { imageElement } from './gallery'
 
 export async function alphaStats(blob: Blob) {
   const img = await imageElement(blob)
   const w = img.naturalWidth,
     h = img.naturalHeight
-  if (w * h > 32_000_000) throw Error('图片过大')
+  if (w * h > 32_000_000) throw Error(tr('图片过大'))
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = Math.min(h, 128)
@@ -29,7 +30,7 @@ export function canvasBlob(canvas: HTMLCanvasElement, type = 'image/png') {
       (blob) =>
         blob && blob.type === type
           ? resolve(blob)
-          : reject(Error('此浏览器无法导出该格式，请缩小尺寸或使用 PNG')),
+          : reject(Error(tr('此浏览器无法导出该格式，请缩小尺寸或使用 PNG'))),
       type,
       0.96,
     ),
@@ -42,7 +43,7 @@ export async function gifFrames(blob: Blob): Promise<GifFrame[]> {
   const { width: w, height: h } = parsed.lsd
   const frames = parsed.frames.filter((f) => 'image' in f)
   if (!frames.length || frames.length > 64 || w * h * frames.length > 100_000_000)
-    throw Error('GIF 帧数或尺寸过大，无法在浏览器逐帧查看。')
+    throw Error(tr('GIF 帧数或尺寸过大，无法在浏览器逐帧查看。'))
   const canvas = document.createElement('canvas')
   const patch = document.createElement('canvas')
   canvas.width = w
@@ -51,7 +52,7 @@ export async function gifFrames(blob: Blob): Promise<GifFrame[]> {
   const output: GifFrame[] = []
   for (const part of frames) {
     const { width, height, left, top } = part.image.descriptor
-    if (!width || !height || left + width > w || top + height > h) throw Error('GIF 帧尺寸异常')
+    if (!width || !height || left + width > w || top + height > h) throw Error(tr('GIF 帧尺寸异常'))
     const frame = decompressFrame(part, parsed.gct, true)
     const saved = frame.disposalType === 3 ? ctx.getImageData(0, 0, w, h) : undefined
     patch.width = width
@@ -91,7 +92,7 @@ export async function rasterExport(blob: Blob, crop: Crop) {
     height > 16384 ||
     width * height > 33_554_432
   )
-    throw Error('请检查裁切区域和输出尺寸。导出单边最多 16384，总像素最多 3355 万。')
+    throw Error(tr('请检查裁切区域和输出尺寸。导出单边最多 16384，总像素最多 3355 万。'))
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height

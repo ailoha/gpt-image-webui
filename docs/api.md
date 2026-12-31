@@ -1,11 +1,11 @@
 # gpt-image-webui · GPT Image 2.6 使用与接口指南
 
-2026 年 12 月 27 日依据 OpenAI 公开文档和本仓库实现核对。下文的金额均为美元。模型权限、可用格式、实际用量和赠送额度以你的 API 组织为准。
+模型和计价部分依据 2026 年 12 月 27 日的 OpenAI 文档整理。下文金额均为美元，适用于站点密钥对应的组织。使用前请确认当前项目的模型权限、可用格式和实际余额。[部署说明](../README.zh-CN.md) · [English](../README.md)
 
 ## 用 Pro 100 赠送额度画第一张图
 
 1. 在 [Credit grants](https://platform.openai.com/settings/organization/billing/credit-grants) 确认到账金额、到期日和当前组织。切换到同一组织的专用项目，在 [API Keys](https://platform.openai.com/api-keys) 创建个人项目 Key。不要使用组织管理员 Key。
-2. 在工作台打开「API Key 设置」，手动粘贴 Key，首次可选「仅本次使用」。「检测连接」只读取模型列表，不生成图片，也无法验证剩余额度。
+2. 在 Vercel 的 Production 环境变量中配置 `OPENAI_API_KEY` 和独立的 `ACCESS_PASSWORD`，重新部署并登录。首次访问默认英文，可在登录页的地球图标切换语言。「设置 → 检测连接」只读取模型列表，不生成图片，也无法验证剩余额度。
 3. 先用 **Flare、1024 × 1024、低画质、1 张、PNG、关闭预览** 试构图。用清晰的描述限定主体、位置与光线。比如“正方形海报，一只蓝色搪瓷杯放在窗台左下角，斜射的晨光在白墙上留下树影，右上方留白，不出现文字。”
 4. 满意后可点「继续编辑」，把成图设为新参考并重写提示词。点「复用参数」可恢复提示词、设置及可用的参考图与图层。重要作品及时下载。在 [Usage](https://platform.openai.com/usage) 按项目和日期核对用量。更多操作见[普通与高级模式指南](workflows.md)。
 
@@ -26,7 +26,7 @@
 
 ## 实际发送的请求
 
-浏览器直连 `https://api.openai.com`，通过 `Authorization: Bearer <项目 Key>` 认证。下方仅展示请求内容，使用时无需手写代码。
+浏览器通过登录会话向同源的 `/api/studio` 提交请求。服务端检查操作和参数后访问 `https://api.openai.com`，在服务器内添加项目密钥。下方展示的是发往 OpenAI 的请求内容。
 
 ### 文字生图
 
@@ -64,6 +64,8 @@
 可以点「参考图」选文件，或直接拖入、粘贴图片。添加参考图后，点「标注首图」画圈，完成后点「应用标注」。
 
 **输入限制**　最多 16 张 PNG、JPEG 或 WebP，每张小于 50 MB。图片多时还会受总请求大小、浏览器内存及网络限制。默认发送原文件，敏感照片请先在参考图管理中选择移除元数据并检查结果。参见[文件上传参数](https://developers.openai.com/api/reference/python/resources/images/methods/edit)。
+
+**部署限制**　临近 Vercel 单次请求上限时，私人站点会先询问是否允许使用 [OpenAI 临时文件](https://developers.openai.com/api/reference/resources/uploads/methods/create)。同意后按每片最多 3.5 MB 上传，服务端提交文件编号并请求在处理后删除。文件有效期设为一小时。项目需具备相应的文件权限。不同意时可取消并先在本机缩小图片。文字和连续编辑状态仍受请求体积限制。
 
 **标注限制**　标注只叠加于第一张图，后续图片用作参考。按图像方向校正后，首图与标注层宽高须完全一致，各自最多 16,777,216 像素。标注层应保留透明像素，本网站要求小于 50 MB。建议用细线圈出目标，在提示词里写明改什么、保留什么。标注仅引导模型，圈外细节也可能变化。参见[标注编辑示例](https://developers.openai.com/api/docs/guides/image-prompting?model=gpt-image-2.6#guide-an-edit-with-markup)。
 
@@ -123,30 +125,30 @@ Flare 和 Sunburst 均可指定静态图的输出尺寸。创作台的「分辨�
 - **请求后**若普通位图或流式成图返回完整、相互吻合的 `usage` 统计，按文本输入、图片输入、图片输出分别计价。可确认缓存命中数量时分开计价。同一请求的多张图片共享一次费用。SVG 编写模型、对话主模型或用量不完整时不能据此推算全部费用，部分记录仅提供估值。
 - 请用[官方估算器](https://developers.openai.com/api/docs/guides/image-generation#calculating-costs)交叉比较，最终用量与余额分别查看 [Usage](https://platform.openai.com/usage) 和 [Credit grants](https://platform.openai.com/settings/organization/billing/credit-grants)。本网站不读取账单。
 
-## 浏览器本地保存和风险
+## 后端密钥与本机保存
 
-[OpenAI 密钥安全指南](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)建议通过自有后端保管密钥，避免在浏览器中暴露长期 Key。**本网站采用个人手输 Key、静态网页直连 OpenAI 的方式，仅建议在可信设备、可信部署上自用。** Vercel 托管静态资源，应用没有转发请求的后端。生成时浏览器会向 OpenAI 发送 Key、提示词、参数和选中的图片。OpenAI 侧的数据处理遵循[平台数据控制](https://developers.openai.com/api/docs/guides/your-data)。
+站点按 [OpenAI 密钥安全指南](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)在服务端保管项目密钥。浏览器只向本站发送登录信息和创作请求，GitHub 登录会跳转到 GitHub 授权。生图、参考图、编辑状态和结果经过部署服务器。应用不主动记录请求正文，不建立云端作品库。请留意服务商各自的数据处理与保存政策。
 
-- 默认 Key 只在本页内存中使用。勾选「在此浏览器加密保存 Key」后，设置至少 8 位独立解锁口令，建议使用密码管理器生成长口令。应用通过 Web Crypto 使用 PBKDF2-SHA256 和 AES-256-GCM，将密文、随机盐和初始化向量写入本机浏览器。应用不保存口令。刷新后需重新解锁，忘记口令可清除后重新输入 Key。
-- 「立即锁定」保留本机密文。「清除密钥」移除本页 Key 和本机密文。锁定会通知同源的其他标签页，并中止本页等待。已提交的请求仍可能产生费用。若怀疑泄露，请立即到 [API Keys](https://platform.openai.com/api-keys) 撤销旧 Key 并查看用量。清除本机记录不会撤销平台密钥。
-- 加密保护的是保存时的 Key。页面解锁后，恶意脚本、高权限扩展和能访问浏览器的人仍可能读取它。请限制项目权限与消费上限，按需轮换密钥，避免在聊天、截图、日志或代码中粘贴 Key。
-- 生成设置、配置名称、项目 ID、用量记录、模板与可选草稿在本机明文存储。作品库默认把新作品、提示词和参数写入 `IndexedDB`，原始参考图、图层及加密编辑状态的持久化需另外开启。可关闭新作品保存，或为作品库和手动暂存的任务设置独立口令。导出的文件不加密。数据按网站来源和浏览器配置隔离，不跨设备同步。清理站点数据、无痕会话结束或浏览器回收空间都可能造成丢失。
+- 私人站点可选择独立访问密码、限定 GitHub 数字用户 ID，或同时启用两者。授权会话在 12 小时后过期，可手动退出或开启空闲自动退出。若密钥泄露，请立即在 [API Keys](https://platform.openai.com/api-keys) 撤销并更新服务端环境变量，重新部署。旧部署也要检查。
+- 生成偏好、主题、语言、用量、模板和可选草稿按浏览器和域名保存。作品库默认使用 IndexedDB，参考图和连续编辑状态需单独启用保存。加密作品库可保护本机保存的作品与暂存任务，不能保护导出的备份或其他明文设置。
+- 迁移域名时先在原域名通过「高级 → 作品库 → 存储与备份」导出，再去新域名恢复。不会自动读取或上传旧版保存的 Key。可手动移除旧密钥。
+- 公开部署的访客共享站点额度。服务端限制每次一张、标准审核和本地图片，禁用远程引用、状态续编、临时上传、自选 SVG 模型和读取模型列表。详细配置见[中文部署说明](../README.zh-CN.md#环境变量)。
 
 ## 常见问题
 
 | 现象 | 先做什么 |
 | --- | --- |
-| 401 或 `invalid_api_key` | 检查 Key 是否完整、过期或被撤销。重新输入时只粘贴密钥本身 |
+| 401 或 `invalid_api_key` | 会话过期请重新登录。若提示站点密钥失效，请管理员在 Vercel 更新 `OPENAI_API_KEY` 后重新部署 |
 | 检测连接返回 403 | `GET /v1/models` 需要 `api.model.read`，与图片请求权限分开。仍可尝试直接生成一张图 |
 | 生图返回 403、404 或 `model_not_found` | 检查所属项目的模型权限、组织验证和选定格式是否开放。模型可见也无法保证该次请求一定成功 |
 | 400、422 或 413 | 先改为单张 PNG、标准尺寸，检查输入文件、首图和标注的尺寸，再减少参考图或缩小文件 |
 | `moderation_blocked` | 检查并调整提示词与输入图片，避免原样重试 |
 | 429 且提示额度或消费上限 | `credit_balance_exhausted` 表示余额耗尽。还需区分 `insufficient_quota` 和消费上限，核对组织账单和项目限制 |
 | 429 且提示请求频繁 | 降低请求频率，等待后再试。赠送额度不免除模型速率限制 |
-| 5xx、连接中断或仅收到预览 | 检查设备能否访问 OpenAI，查看[服务状态](https://status.openai.com/)和用量后再决定是否重发，避免重复消费 |
+| 5xx、连接中断或仅收到预览 | 检查本站网络、函数超时与上游连接，查看[服务状态](https://status.openai.com/)和用量后再决定是否重发，避免重复消费 |
 
 参考[错误代码](https://developers.openai.com/api/docs/guides/error-codes)、[速率与模型可用性](https://developers.openai.com/api/docs/guides/rate-limits)和[项目权限](https://developers.openai.com/api/docs/guides/rbac)。不要向他人提供含授权头的网络记录。
 
 ## 对话创作和批量创作
 
-对话创作与 AI 助手直接调用 [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)，请求设置 `store=false`。对话使用 [image_generation 工具](https://developers.openai.com/api/docs/guides/tools-image-generation)，主模型另计用量。批量创作由本页逐项请求 Images API，按常规价格计费。未接入官方 Batch。详见[操作指南](workflows.md)。
+对话创作与 AI 助手通过本站后端调用 [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)，请求设置 `store=false`。对话使用 [image_generation 工具](https://developers.openai.com/api/docs/guides/tools-image-generation)，主模型另计用量。批量创作由本页排队，经后端逐项请求 Images API，按常规价格计费。未接入官方 Batch。详见[操作指南](workflows.md)。

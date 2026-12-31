@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core'
-import { createServer } from 'vite'
+import { createServer, mockProvider, login, password, secret } from './site.mjs'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -43,8 +43,6 @@ async function exercise(width, height) {
   })
   const page = await context.newPage()
   const log = (...a) => console.log(width, ...a)
-  const secret = 'mock-local-token-not-a-real-key'
-  const pass = 'fake-local-password'
   const models = ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst']
   const usage = {
     input_tokens_details: { text_tokens: 5, image_tokens: 0 },
@@ -67,51 +65,27 @@ async function exercise(width, height) {
   context.setDefaultTimeout(10000)
   page.on('dialog', (dialog) => dialog.accept())
   page.on('pageerror', (e) => errors.push(e.message))
-  await context.route('**/*', async (route) => {
-    const req = route.request(),
-      url = new URL(req.url())
-    if (url.origin === origin && !req.headers().authorization) return route.continue()
-    if (url.origin !== 'https://api.openai.com') {
-      errors.push('blocked unexpected request ' + url.origin)
-      return route.abort()
-    }
-    const headers = {
-      'access-control-allow-origin': origin,
-      'access-control-allow-methods': 'POST, GET, OPTIONS',
-      'access-control-allow-headers':
-        'content-type,authorization,x-client-request-id,openai-organization,openai-project',
-    }
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
-    if (
-      req.headers().authorization !== 'Bearer ' + secret ||
-      req.headers().referer ||
-      req.headers().cookie
-    ) {
-      errors.push('unexpected authorization, referer, or cookies')
-      return route.abort()
-    }
+  await mockProvider(context, origin, errors, async (req, url) => {
     const path = url.pathname
-    const body = req.postDataBuffer()
-    const payload =
-      body && req.headers()['content-type'].startsWith('application/json')
-        ? req.postDataJSON()
-        : body?.toString('latin1')
+    const payload = !req.body
+      ? undefined
+      : req.headers.get('content-type').startsWith('application/json')
+        ? await req.json()
+        : Buffer.from(await req.arrayBuffer()).toString('latin1')
     calls.push({ path, payload })
-    if (path === '/v1/models')
-      return route.fulfill({ headers, json: { data: models.map((id) => ({ id })) } })
+    if (path === '/v1/models') return Response.json({ data: models.map((id) => ({ id })) })
     if (!['/v1/images/generations', '/v1/images/edits'].includes(path)) {
       errors.push(path)
-      return route.abort()
+      throw Error()
     }
     if (mode === 'quota')
-      return route.fulfill({
-        status: 429,
-        headers,
-        json: { error: { code: 'credit_balance_exhausted', message: secret } },
-      })
+      return Response.json(
+        { error: { code: 'credit_balance_exhausted', message: secret } },
+        { status: 429 },
+      )
     if (mode === 'abort') {
       await new Promise((r) => setTimeout(r, 1300))
-      return route.abort().catch(() => {})
+      throw Error('cancelled')
     }
     if (payload?.stream) {
       const body = ['partial_image', 'completed']
@@ -119,16 +93,13 @@ async function exercise(width, height) {
           (name) => 'data: ' + JSON.stringify({ type: 'image_generation.' + name, b64_json: png }) + '\n\n',
         )
         .join('')
-      return route.fulfill({ headers, contentType: 'text/event-stream', body })
+      return new Response(body, { headers: { 'content-type': 'text/event-stream' } })
     }
-    return route.fulfill({
-      headers,
-      json: {
-        data: Array.from({ length: payload?.n ?? 1 }, () => ({
-          b64_json: formats[payload?.output_format] ?? (payload?.size === '3840x2160' ? fullSizePng : png),
-        })),
-        usage,
-      },
+    return Response.json({
+      data: Array.from({ length: payload?.n ?? 1 }, () => ({
+        b64_json: formats[payload?.output_format] ?? (payload?.size === '3840x2160' ? fullSizePng : png),
+      })),
+      usage,
     })
   })
   const btn = (name, src = page) => src.getByRole('button', { name, exact: typeof name === 'string' })
@@ -148,26 +119,15 @@ async function exercise(width, height) {
     })
     if (details[0] > details[1] + 1) overflow.push([label, ...details])
   }
-  const unlock = async (wrong = false) => {
-    await click('解锁 API Key')
-    if (wrong) {
-      await page.getByPlaceholder('解锁已保存的 API Key').fill(pass + '-incorrect')
-      await click('解锁密钥')
-      await toast('解锁失败')
-    }
-    await page.getByPlaceholder('解锁已保存的 API Key').fill(pass)
-    await click('解锁密钥')
-    await btn('管理 API Key').waitFor()
-  }
-  const clear = async () => {
-    await click('管理 API Key')
-    await click('清除密钥')
-    await click('确认清除本机密钥')
-    await btn('配置 API Key').waitFor()
-    assert.equal(await vault(), null)
-  }
   try {
     await page.goto(origin)
+    await page.getByText('使用 GitHub 登录').waitFor()
+    await fit('login')
+    await page.evaluate(() => localStorage.setItem('gpt-image-webui:key:v1', 'old-locked-value'))
+    await login(page, true)
+    assert.equal(await vault(), 'old-locked-value')
+    await click('移除旧密钥')
+    assert.equal(await vault(), null)
     assert.match(await page.title(), /^gpt-image-webui /)
     assert.equal(await page.locator('.brand strong').innerText(), 'gpt-image-webui')
     await prompt.waitFor()
@@ -248,38 +208,28 @@ async function exercise(width, height) {
     await click('4K 横版')
     assert.equal(await resolution.inputValue(), '3840x2160')
     await page.locator('.price').getByText('预计输出费 $0.0857').waitFor()
-    await click(/生成图像/)
-    await page.getByPlaceholder('sk-…').fill(secret)
+    await click('访问与设置')
     await click('检测连接')
-    await toast('模型列表可见')
+    await toast('可见模型')
     assert.equal(calls.length, 1)
-    await page.getByText('在此浏览器加密保存 Key').click()
-    await page.getByPlaceholder(/^至少 8/).fill(pass)
-    await fit('keyform')
-    await click('保存并使用')
-    await btn('管理 API Key').waitFor()
-    const stored = await vault()
-    assert(JSON.parse(stored).cipher)
+    await fit('account')
+    await click('关闭', page.locator('dialog[open]'))
     const local = await page.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage))
-    assert(!local.includes(secret) && !local.includes(pass))
+    assert(!local.includes(secret) && !local.includes(password))
     await page.reload()
-    await unlock(true)
+    await prompt.waitFor()
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark')
     assert.equal(await page.getByRole('combobox', { name: '模型' }).inputValue(), models[1])
     assert.equal(await page.getByRole('combobox', { name: '画质' }).inputValue(), 'medium')
     assert.equal(await btn('16:9').getAttribute('aria-pressed'), 'true')
     assert.equal(await resolution.inputValue(), '3840x2160')
-    await click('管理 API Key')
-    await click('立即锁定')
-    await unlock()
-    await clear()
+    await click('访问与设置')
+    await click('退出登录')
+    await btn('进入工作台').waitFor()
     await page.reload()
-    await btn('配置 API Key').waitFor()
-    await click('配置 API Key')
-    await page.getByPlaceholder('sk-…').fill(secret)
-    await click('仅本次使用')
+    await login(page)
     assert.equal(await vault(), null)
-    log('Key settings, encrypted reload, wrong password, lock, clear, theme, preferences OK')
+    log('Login, session reload, logout, legacy key cleanup, theme, preferences OK')
     await click('浅色模式')
     await prompt.fill('mock cloud example')
     await select('生成数量', '2')
@@ -342,7 +292,7 @@ async function exercise(width, height) {
     await click('清除筛选')
     assert.equal(await page.locator('.tile').count(), 3)
     await page.reload()
-    await btn('配置 API Key').waitFor()
+    await btn('访问与设置').waitFor()
     await click('作品库')
     await page.waitForFunction(() => document.querySelectorAll('.tile').length === 3)
     await click('已收藏')
@@ -365,9 +315,6 @@ async function exercise(width, height) {
     await page.getByText('在本机保存新作品及提示词').click()
     await click('创作台')
     log('IndexedDB reload, search, favorites and deletion OK')
-    await click('配置 API Key')
-    await page.getByPlaceholder('sk-…').fill(secret)
-    await click('仅本次使用')
     await click(/更多设置/)
     await prompt.fill('mock advanced')
     const submitFormat = async (format, count) => {
@@ -415,7 +362,7 @@ async function exercise(width, height) {
     await toast('额度不足')
     assert(!(await page.locator('body').innerText()).includes(secret))
     mode = 'abort'
-    const waiting = page.waitForRequest('https://api.openai.com/v1/images/generations')
+    const waiting = page.waitForRequest(origin + '/api/studio?op=generate')
     await click(/生成图像/)
     await waiting
     await click('停止等待')

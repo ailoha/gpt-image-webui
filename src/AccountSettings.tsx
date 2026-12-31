@@ -1,0 +1,119 @@
+import { tr } from './i18n.ts'
+import { useEffect, useRef, useState } from 'react'
+import { LogOut, ShieldCheck } from 'lucide-react'
+import { checkConnection } from './api'
+import { Modal, Select } from './ui'
+import { LanguagePicker } from './LanguagePicker'
+import type { Account } from './entry'
+export type SessionProps = {
+  account: Account
+  idle: number
+  setIdle: (n: number) => void
+  signOut: () => Promise<void>
+}
+export default function AccountSettings({
+  account,
+  idle,
+  setIdle,
+  signOut,
+  close,
+  clearAll,
+  pending,
+}: SessionProps & { pending: boolean; close: () => void; clearAll: () => void }) {
+  const [report, show] = useState('')
+  const [busy, setBusy] = useState(false)
+  const controller = useRef<AbortController | null>(null)
+  const open = account.method === 'public'
+  useEffect(() => () => controller.current?.abort(), [])
+  async function check() {
+    const c = new AbortController()
+    controller.current = c
+    setBusy(true)
+    show('')
+    try {
+      const models = await checkConnection(c.signal)
+      show(
+        models.length
+          ? tr('可见模型 · ') + models.map((m) => (m.endsWith('flare') ? 'Flare' : 'Sunburst')).join('、')
+          : tr('连接成功，未在列表中找到 GPT Image 2.6。'),
+      )
+    } catch (e) {
+      if (!c.signal.aborted) show((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={tr('访问与设置')} onClose={close}>
+      <div className="wk-stack">
+        <div className="row between">
+          <span>{tr('界面语言')}</span>
+          <LanguagePicker />
+        </div>
+        <div className="infobox">
+          <ShieldCheck size={19} />
+          <p>
+            {open
+              ? tr('公开访问')
+              : account.method === 'github'
+                ? tr('已通过 GitHub 授权')
+                : tr('已通过密码登录')}
+            {tr('。由本站后端使用站点项目的额度，请求和图片经服务器发送至 OpenAI。')}
+          </p>
+        </div>
+        {open && (
+          <small className="muted">
+            {tr('公开站点限单张、标准审核及本地图片，不支持存储续编或自选 SVG 模型。')}
+          </small>
+        )}
+        {!open && (
+          <>
+            <div className="row between">
+              <span>{account.ready ? tr('已配置服务端密钥') : tr('站点尚未配置服务端密钥')}</span>
+              <button className="secondary" disabled={busy || !account.ready} onClick={check}>
+                {busy ? tr('检测中…') : tr('检测连接')}
+              </button>
+            </div>
+            {report && <div role="status">{report}</div>}
+            <small className="muted">{tr('检测只读取模型列表，无法验证生图权限或剩余额度。')}</small>
+            <Select
+              label={tr('空闲自动退出')}
+              value={idle}
+              options={[0, 5, 15, 30, 60].map((n) => [n, n ? n + tr(' 分钟') : tr('停用')])}
+              change={setIdle}
+            />
+            <small className="muted">
+              {tr(
+                '登录有效期为 12 小时。退出会结束同一浏览器本站的登录、清空未暂存的任务和对话。已发出的请求仍可能计费。',
+              )}
+            </small>
+            <button
+              className="primary"
+              onClick={() => {
+                if (
+                  !pending ||
+                  confirm(tr('有未结束的任务。退出会停止等待，已提交的请求仍可能计费。确认退出？'))
+                )
+                  void signOut()
+              }}
+            >
+              <LogOut />
+              {tr('退出登录')}
+            </button>
+          </>
+        )}
+        <details className="wk-record">
+          <summary>{tr('本机数据')}</summary>
+          <p>
+            {tr(
+              '作品、偏好和用量记录保存在此浏览器。共用设备请加密作品库，离开前退出。清除操作不影响服务器密钥。',
+            )}
+          </p>
+          <button className="link danger" onClick={clearAll}>
+            {tr('清除本站所有本地数据')}
+          </button>
+        </details>
+      </div>
+    </Modal>
+  )
+}

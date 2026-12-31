@@ -1,3 +1,4 @@
+import { tr, language } from './i18n.ts'
 import { useState, useRef, useMemo, type ReactNode } from 'react'
 import {
   SlidersHorizontal,
@@ -15,21 +16,26 @@ import {
 import { type Settings, estimate, validate } from './api'
 import { defaults, dollars } from './studio'
 import { Modal, Select } from './ui'
-import { grants } from './Keys'
+import { grants } from './storage'
 import { References, useDimensions } from './References'
 import './composer.css'
 import Resolution from './ResolutionPicker'
 
-const qualities: [Settings['quality'], string][] = [
-  ['auto', '自动'],
-  ['low', '低'],
-  ['medium', '中'],
-  ['high', '高'],
-  ['xhigh', '超高'],
-  ['max', '最高'],
+const qualities = (): [Settings['quality'], string][] => [
+  ['auto', tr('自动')],
+  ['low', tr('低')],
+  ['medium', tr('中')],
+  ['high', tr('高')],
+  ['xhigh', tr('超高')],
+  ['max', tr('最高')],
 ]
 const nums = (n: number, start = 1, suffix = ''): [number, string][] =>
-  Array.from({ length: n }, (_, i) => [start + i, start + i + suffix])
+  Array.from({ length: n }, (_, i) => [
+    start + i,
+    start +
+      i +
+      (start + i === 1 && suffix === tr(' 张') && ['en', 'es'].includes(language()) ? tr(' 张图') : suffix),
+  ])
 
 export type Draft = {
   settings: Settings
@@ -47,7 +53,7 @@ export type Draft = {
 export function buildPrompt(draft: Draft) {
   const lines = (draft.references ?? draft.images).flatMap((_, i) => {
     const role = draft.roles?.[i]?.trim()
-    return role ? ['图 ' + (i + 1) + ' · ' + role] : []
+    return role ? [tr('图 ') + (i + 1) + ' · ' + role] : []
   })
   if (!draft.prompt.trim() || !lines.length) return draft.prompt.trim()
   return lines.join('\n') + '\n\n' + draft.prompt.trim()
@@ -67,6 +73,7 @@ type Props = {
   pickReferences?: () => void
   queued?: boolean
   chat?: boolean
+  publicSite?: boolean
 }
 export function Composer({
   draft,
@@ -83,6 +90,7 @@ export function Composer({
   pickReferences,
   queued = false,
   chat = false,
+  publicSite = false,
 }: Props) {
   const { settings: s, prompt, images, mask } = draft
   const refs = draft.references ?? images
@@ -97,7 +105,7 @@ export function Composer({
   const set = (patch: Partial<Settings>) => {
     const next = { ...s, ...patch }
     const release = draft.strictMask && (next.size !== firstSize || next.output_format !== 'png')
-    if (release) notify('尺寸或格式已更改，已关闭严格保留。')
+    if (release) notify(tr('尺寸或格式已更改，已关闭严格保留。'))
     change({ settings: next, ...(release && { strictMask: false }) })
   }
   const cost = estimate(s)
@@ -107,14 +115,14 @@ export function Composer({
   const noStream = gif || svg || s.n > 1 || chat || encrypted
   const fieldError = useMemo(
     () => validate(s, 'x', refs, draft.markup, mask),
-    [s, refs, draft.markup, mask],
+    [s, refs, draft.markup, mask, language()],
   )
   const error =
     fieldError ||
     (draft.strictMask && firstSize && (s.output_format !== 'png' || s.size !== firstSize)
-      ? '严格保留需要使用首图尺寸并选择 PNG。'
+      ? tr('严格保留需要使用首图尺寸并选择 PNG。')
       : '') ||
-    (Array.from(buildPrompt(draft)).length > 32000 ? '含参考图用途在内，提示词最多 32,000 字。' : '')
+    (Array.from(buildPrompt(draft)).length > 32000 ? tr('含参考图用途在内，提示词最多 32,000 字。') : '')
   const timing = Math.round(s.frame_duration_ms / 10) * 10
   const pixels =
     s.size
@@ -135,11 +143,11 @@ export function Composer({
     set(adjusted)
   }
   return (
-    <section className="card composer" aria-label="创作设置">
+    <section className="card composer" aria-label={tr('创作设置')}>
       <div className="row between sectionhead">
         <h2>
           <SlidersHorizontal />
-          创作设置
+          {tr('创作设置')}
         </h2>
         <button
           className="link muted"
@@ -149,33 +157,35 @@ export function Composer({
             setSizeReset((n) => n + 1)
             stillSize.current = defaults.size
             setAdvanced(false)
-            notify('参数已重置，提示词和参考图已保留')
+            notify(tr('参数已重置，提示词和参考图已保留'))
           }}
         >
           <RotateCcw />
-          重置
+          {tr('重置')}
         </button>
       </div>
       <fieldset className="fields" disabled={busy}>
         <div className="group">
           <div className="row between">
-            <label htmlFor="prompt">提示词</label>
+            <label htmlFor="prompt">{tr('提示词')}</label>
             <div className="row wrap promptLinks">
               {tools}
               <button className="link" onClick={inspiration}>
                 <Dices />
-                随机灵感
+                {tr('随机灵感')}
               </button>
             </div>
           </div>
-          <References {...{ draft, change, active, notify, busy, pro, chat, pickReferences, firstSize }}>
+          <References
+            {...{ draft, change, active, notify, busy, pro, chat, publicSite, pickReferences, firstSize }}
+          >
             <textarea
               id="prompt"
               value={prompt}
-              placeholder="描述画面中的主体、场景、光线和风格…"
+              placeholder={tr('描述画面中的主体、场景、光线和风格…')}
               onChange={(e) => {
                 const units = Array.from(e.target.value)
-                if (units.length > 32000) notify('最多保留前 32,000 个字符')
+                if (units.length > 32000) notify(tr('最多保留前 32,000 个字符'))
                 change({ prompt: units.slice(0, 32000).join('') })
               }}
               onKeyDown={(e) => {
@@ -193,13 +203,13 @@ export function Composer({
             type="button"
             className="helpButton"
             onClick={() => setHelp(true)}
-            aria-label="模型与费用说明"
-            title="模型与费用说明"
+            aria-label={tr('模型与费用说明')}
+            title={tr('模型与费用说明')}
           >
             <Info />
           </button>
           <Select<Settings['model']>
-            label="模型"
+            label={tr('模型')}
             value={s.model}
             icon={<Aperture className="modelIcon" />}
             options={[
@@ -224,18 +234,18 @@ export function Composer({
         )}
         <div className="pair">
           <Select
-            label="画质"
+            label={tr('画质')}
             value={s.quality}
-            options={qualities}
+            options={qualities()}
             change={(quality) => set({ quality })}
             icon={<Zap />}
           />
           <Select
-            label="生成数量"
+            label={tr('生成数量')}
             value={s.n}
-            options={nums(10, 1, ' 张')}
+            options={nums(10, 1, tr(' 张'))}
             change={(n) => set({ n })}
-            disabled={svg || chat || encrypted}
+            disabled={publicSite || svg || chat || encrypted}
             icon={<Layers />}
           />
         </div>
@@ -253,7 +263,7 @@ export function Composer({
           >
             <span className="row">
               <Settings2 />
-              {pro ? '高级设置' : '更多设置'}
+              {pro ? tr('高级设置') : tr('更多设置')}
             </span>
             <span className="row">
               <small>{format.toUpperCase()}</small>
@@ -264,7 +274,7 @@ export function Composer({
             <div className="extras stack">
               <div className="pair">
                 <Select<Settings['output_format']>
-                  label="格式"
+                  label={tr('格式')}
                   value={format}
                   change={setFormat}
                   options={
@@ -278,26 +288,27 @@ export function Composer({
                   }
                 />
                 <Select<Settings['background']>
-                  label="背景"
+                  label={tr('背景')}
                   value={s.background}
                   change={(background) => set({ background })}
                   options={
                     gif || format === 'jpeg'
                       ? [
-                          ['auto', '自动'],
-                          ['opaque', '不透明'],
+                          ['auto', tr('自动')],
+                          ['opaque', tr('不透明')],
                         ]
                       : [
-                          ['auto', '自动'],
-                          ['opaque', '不透明'],
-                          ['transparent', '透明'],
+                          ['auto', tr('自动')],
+                          ['opaque', tr('不透明')],
+                          ['transparent', tr('透明')],
                         ]
                   }
                 />
               </div>
               {(format === 'webp' || format === 'jpeg') && (
                 <label>
-                  压缩参数 {s.output_compression}%
+                  {tr('压缩参数 ')}
+                  {s.output_compression}%
                   <input
                     type="range"
                     min={0}
@@ -309,20 +320,20 @@ export function Composer({
               )}
               <div className="pair">
                 <Select<Settings['complexity']>
-                  label="构图复杂度"
+                  label={tr('构图复杂度')}
                   value={s.complexity}
                   options={[
-                    ['low', '低'],
-                    ['medium', '中'],
-                    ['high', '高'],
+                    ['low', tr('低')],
+                    ['medium', tr('中')],
+                    ['high', tr('高')],
                   ]}
                   change={(complexity) => set({ complexity })}
                 />
                 <Select
-                  label="流式预览"
+                  label={tr('流式预览')}
                   value={noStream || s.stream === false ? 0 : s.partial_images}
                   disabled={noStream}
-                  options={[[0, '关闭'], ...nums(3, 1, ' 张')]}
+                  options={[[0, tr('停用')], ...nums(3, 1, tr(' 张'))]}
                   change={(partial_images) =>
                     set({ partial_images, stream: partial_images > 0 || (pro && !!s.stream) })
                   }
@@ -332,12 +343,12 @@ export function Composer({
                 <>
                   <div className="pair">
                     <Select
-                      label="传输方式"
+                      label={tr('传输方式')}
                       value={!noStream && (s.stream ?? s.partial_images > 0) ? 'sse' : 'json'}
                       disabled={noStream}
                       options={[
-                        ['json', '普通请求'],
-                        ['sse', '流式传输'],
+                        ['json', tr('普通请求')],
+                        ['sse', tr('流式传输')],
                       ]}
                       change={(mode) =>
                         set({
@@ -347,19 +358,20 @@ export function Composer({
                       }
                     />
                     <Select<'low' | 'auto'>
-                      label="内容审核"
+                      label={tr('内容审核')}
+                      disabled={publicSite}
                       value={s.moderation || 'auto'}
                       options={[
-                        ['auto', '标准'],
-                        ['low', '较宽松'],
+                        ['auto', tr('标准')],
+                        ['low', tr('较宽松')],
                       ]}
                       change={(moderation) => set({ moderation })}
                     />
                   </div>
                   {s.moderation === 'low' && (
-                    <small className="muted">较宽松级别仍受平台安全政策约束。</small>
+                    <small className="muted">{tr('较宽松级别仍受平台安全政策约束。')}</small>
                   )}
-                  {!chat && !encrypted && (refs.length > 0 || draft.previous_request_id) && (
+                  {!publicSite && !chat && !encrypted && (refs.length > 0 || draft.previous_request_id) && (
                     <div className="group">
                       <label className="row proOption">
                         <input
@@ -367,22 +379,23 @@ export function Composer({
                           checked={!!s.store}
                           onChange={(e) => set({ store: e.target.checked })}
                         />
-                        允许 OpenAI 保存本次编辑
+                        {tr('允许 OpenAI 保存本次编辑')}
                       </label>
                       <small className="muted">
-                        仅限已开通的项目。可通过请求编号续编，整组编号从首次保存起 30
-                        天到期。零数据保留项目请使用本地连续编辑。
+                        {tr(
+                          '仅限已开通的项目。可通过请求编号续编，整组编号从首次保存起 30 天到期。零数据保留项目请使用本地连续编辑。',
+                        )}
                       </small>
                     </div>
                   )}
                   <details className="expertConfig">
-                    <summary>匿名安全标识（可选）</summary>
+                    <summary>{tr('匿名安全标识（可选）')}</summary>
                     <input
                       type="text"
                       maxLength={128}
                       value={s.safety_identifier || ''}
-                      aria-label="匿名安全标识"
-                      placeholder="请勿填写密钥或个人信息"
+                      aria-label={tr('匿名安全标识')}
+                      placeholder={tr('请勿填写密钥或个人信息')}
                       autoComplete="off"
                       onChange={(e) => {
                         const id = e.target.value.trim()
@@ -395,21 +408,21 @@ export function Composer({
                         className="link"
                         onClick={() => set({ safety_identifier: crypto.randomUUID() })}
                       >
-                        生成匿名编号
+                        {tr('生成匿名编号')}
                       </button>
                       <button className="link muted" onClick={() => set({ safety_identifier: '' })}>
-                        清除编号
+                        {tr('清除编号')}
                       </button>
                     </div>
                   </details>
                 </>
               )}
-              {svg && (
+              {svg && !publicSite && (
                 <label className="inputLabel">
-                  SVG 编写模型（可选）
+                  {tr('SVG 编写模型（可选）')}
                   <input
                     autoComplete="off"
-                    placeholder="仅已开通模型选择的项目填写 ID"
+                    placeholder={tr('仅已开通模型选择的项目填写 ID')}
                     maxLength={100}
                     value={s.svg_model || ''}
                     onChange={(e) => {
@@ -420,20 +433,20 @@ export function Composer({
                   />
                 </label>
               )}
-              {svg && (pro || !!s.svg_effort) && (
+              {svg && !publicSite && (pro || !!s.svg_effort) && (
                 <Select
-                  label="SVG 编写推理强度"
+                  label={tr('SVG 编写推理强度')}
                   disabled={!s.svg_model}
                   value={s.svg_effort || ''}
                   options={[
-                    ['', '使用模型默认值'],
-                    ['none', '无'],
-                    ['minimal', '极低'],
-                    ['low', '低'],
-                    ['medium', '中'],
-                    ['high', '高'],
-                    ['xhigh', '超高'],
-                    ['max', '最高'],
+                    ['', tr('使用模型默认值')],
+                    ['none', tr('无')],
+                    ['minimal', tr('极低')],
+                    ['low', tr('低')],
+                    ['medium', tr('中')],
+                    ['high', tr('高')],
+                    ['xhigh', tr('超高')],
+                    ['max', tr('最高')],
                   ]}
                   change={(svg_effort) => set({ svg_effort })}
                 />
@@ -441,13 +454,13 @@ export function Composer({
               {gif && (
                 <div className="pair">
                   <Select
-                    label="帧数"
+                    label={tr('帧数')}
                     value={s.frame_count}
                     options={nums(15, 2)}
                     change={(frame_count) => set({ frame_count })}
                   />
                   <label className="inputLabel">
-                    每帧毫秒数
+                    {tr('每帧毫秒数')}
                     <input
                       type="number"
                       min={20}
@@ -472,10 +485,10 @@ export function Composer({
                 <div className="group">
                   <div className="row wrap">
                     {[
-                      [500, '慢速'],
-                      [200, '标准'],
-                      [100, '流畅'],
-                      [50, '快速'],
+                      [500, tr('慢速')],
+                      [200, tr('标准')],
+                      [100, tr('流畅')],
+                      [50, tr('快速')],
                     ].map(([ms, label]) => (
                       <button
                         type="button"
@@ -489,25 +502,27 @@ export function Composer({
                     ))}
                   </div>
                   <small className="muted">
-                    {((s.frame_count * timing) / 1000).toFixed(2)} 秒 / 循环 · {+(1000 / timing).toFixed(1)}{' '}
-                    FPS · {isFinite(pixels) ? (pixels / 1e6).toFixed(2) + ' MP / 批' : '自动尺寸'}
+                    {((s.frame_count * timing) / 1000).toFixed(2)}
+                    {tr(' 秒 / 循环 · ')}
+                    {+(1000 / timing).toFixed(1)} FPS ·{' '}
+                    {isFinite(pixels) ? (pixels / 1e6).toFixed(2) + tr(' MP / 批') : tr('自动尺寸')}
                   </small>
                   {s.size !== 'auto' && (
                     <small className="muted">
-                      总像素受项目与模型限制，若超限请缩小帧尺寸、减少帧数或生成数量。
+                      {tr('总像素受项目与模型限制，若超限请缩小帧尺寸、减少帧数或生成数量。')}
                     </small>
                   )}
                 </div>
               )}
               <p className="muted">
                 {gif
-                  ? 'GIF 需要项目权限。建议自动尺寸，在提示词中描述运动和循环方式。'
+                  ? tr('GIF 需要项目权限。建议自动尺寸，在提示词中描述运动和循环方式。')
                   : svg
-                    ? 'SVG 需要项目权限，每次限一张，矢量化另计费。推理档位取决于编写模型。'
+                    ? tr('SVG 需要项目权限，每次限一张，矢量化另计费。推理档位取决于编写模型。')
                     : chat || encrypted
-                      ? '此模式限单张，暂不使用流式预览。'
-                      : '单张静态图可选 1–3 张预览，每张约 $0.003。' +
-                        (pro ? '流式传输关闭预览时仅接收成图。' : '')}
+                      ? tr('此模式限单张，暂不使用流式预览。')
+                      : tr('单张静态图可选 1–3 张预览，每张约 $0.003。') +
+                        (pro ? tr('流式传输关闭预览时仅接收成图。') : '')}
               </p>
             </div>
           )}
@@ -516,91 +531,107 @@ export function Composer({
       {busy ? (
         <button className="secondary generate" onClick={stop}>
           <LoaderCircle className="spin" />
-          停止等待
+          {tr('停止等待')}
         </button>
       ) : (
         <button className="primary generate" disabled={!!error} onClick={run}>
           <Sparkles />
           {queued
-            ? '加入队列'
+            ? tr('加入队列')
             : chat
-              ? '发送消息'
+              ? tr('发送消息')
               : refs.length || draft.previous_request_id
-                ? '编辑图像'
-                : '生成图像'}
+                ? tr('编辑图像')
+                : tr('生成图像')}
           <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} ↵</kbd>
         </button>
       )}
       <div className="price">
         {busy ? (
-          '停止等待后，已提交的任务仍可能计费。'
+          tr('停止等待后，已提交的任务仍可能计费。')
         ) : (
           <>
             <button
               onClick={() => setHelp(true)}
-              title="根据设置估算本次输出，含所选预览，不含提示词或参考图。最终以 OpenAI 账单为准。"
+              title={tr('根据设置估算本次输出，含所选预览，不含提示词或参考图。最终以 OpenAI 账单为准。')}
             >
-              {cost === null ? '费用按实际用量结算' : '预计输出费 ' + dollars(cost)} <Info />
+              {cost === null ? tr('费用按实际用量结算') : tr('预计输出费 ') + dollars(cost)} <Info />
             </button>
             <a href={grants} target="_blank" rel="noreferrer">
-              查看额度
+              {tr('查看额度')}
             </a>
           </>
         )}
       </div>
       {help && (
-        <Modal title="模型与费用说明" onClose={() => setHelp(false)}>
+        <Modal title={tr('模型与费用说明')} onClose={() => setHelp(false)}>
           <div className="stack help">
             <p>
-              <b>Flare</b> 适合快速试构图和配色。先用低画质生成一张，确定方向后再提高画质。
+              <b>Flare</b>
+              {tr(' 适合快速试构图和配色。先用低画质生成一张，确定方向后再提高画质。')}
             </p>
             <p>
-              <b>Sunburst</b> 适合精细编辑、文字排版与复杂画面。点「参考图」添加图片即可切换到编辑模式。
+              <b>Sunburst</b>
+              {tr(' 适合精细编辑、文字排版与复杂画面。点「参考图」添加图片即可切换到编辑模式。')}
             </p>
             <p>
-              <b>画质</b> 控制细节。设置里的<b>构图复杂度</b>
-              控制规划程度。只改一处时可以调低，复杂布局建议选高。
+              <b>{tr('画质')}</b>
+              {tr(' 控制细节。设置里的')}
+              <b>{tr('构图复杂度')}</b>
+              {tr('控制规划程度。只改一处时可以调低，复杂布局建议选高。')}
             </p>
             <div className="infobox">
               <Info />
               <p>
-                两款模型的标准单价相同。输出费用按画质、尺寸、张数和预览估算。提示词和参考图输入另计，自动参数、SVG
-                和 GIF 请以实际账单为准。
+                {tr(
+                  '两款模型的标准单价相同。输出费用按画质、尺寸、张数和预览估算。提示词和参考图输入另计，自动参数、SVG 和 GIF 请以实际账单为准。',
+                )}
               </p>
             </div>
             {!(gif || svg) && (
               <details className="qualityCosts" open={pro}>
-                <summary>对比不同画质的输出费用</summary>
+                <summary>{tr('对比不同画质的输出费用')}</summary>
                 {s.size === 'auto' ? (
-                  <p>先选择具体分辨率即可估算各档位的图片输出费用。</p>
+                  <p>{tr('先选择具体分辨率即可估算各档位的图片输出费用。')}</p>
                 ) : (
                   <>
-                    <p className="muted">{s.size.replace('x', ' × ')} · 含所选预览，不含输入及主模型费用</p>
+                    <p className="muted">
+                      {s.size.replace('x', ' × ')}
+                      {tr(' · 含所选预览，不含输入及主模型费用')}
+                    </p>
                     <table>
                       <thead>
                         <tr>
-                          <th>画质</th>
-                          <th>单张</th>
-                          {s.n !== 1 && <th>本批 {s.n} 张</th>}
+                          <th>{tr('画质')}</th>
+                          <th>{tr('单张')}</th>
+                          {s.n !== 1 && (
+                            <th>
+                              {tr('本批 ')}
+                              {s.n}
+                              {tr(' 张')}
+                            </th>
+                          )}
                         </tr>
                       </thead>
                       <tbody>
-                        {qualities.slice(1).map(([quality, label]) => {
-                          const single = estimate({
-                            ...s,
-                            quality,
-                            n: 1,
-                            ...(s.n !== 1 && { partial_images: 0 }),
-                          })
-                          const total = estimate({ ...s, quality })
-                          return (
-                            <tr key={quality} aria-current={quality === s.quality ? 'true' : undefined}>
-                              <th scope="row">{label}</th>
-                              <td>{single === null ? '—' : '$' + single.toFixed(5)}</td>
-                              {s.n !== 1 && <td>{total === null ? '—' : '$' + total.toFixed(5)}</td>}
-                            </tr>
-                          )
-                        })}
+                        {qualities()
+                          .slice(1)
+                          .map(([quality, label]) => {
+                            const single = estimate({
+                              ...s,
+                              quality,
+                              n: 1,
+                              ...(s.n !== 1 && { partial_images: 0 }),
+                            })
+                            const total = estimate({ ...s, quality })
+                            return (
+                              <tr key={quality} aria-current={quality === s.quality ? 'true' : undefined}>
+                                <th scope="row">{label}</th>
+                                <td>{single === null ? '—' : '$' + single.toFixed(5)}</td>
+                                {s.n !== 1 && <td>{total === null ? '—' : '$' + total.toFixed(5)}</td>}
+                              </tr>
+                            )
+                          })}
                       </tbody>
                     </table>
                   </>
@@ -613,10 +644,10 @@ export function Composer({
                 target="_blank"
                 rel="noreferrer"
               >
-                官方费用估算器
+                {tr('官方费用估算器')}
               </a>
               <a href="https://platform.openai.com/usage" target="_blank" rel="noreferrer">
-                查看实际用量
+                {tr('查看实际用量')}
               </a>
             </div>
           </div>

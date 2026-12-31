@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import {
   apiError,
   callApi,
@@ -38,7 +39,7 @@ export type AssistantOptions = Auth & {
 function mainModel(id: string) {
   const name = identifier(id.trim())
   if (!name || name.startsWith('gpt-image-')) {
-    throw new RequestError('请选择支持 Responses 的主模型，图片模型仅用于生图工具。')
+    throw new RequestError(tr('请选择支持 Responses 的主模型，图片模型仅用于生图工具。'))
   }
   return name
 }
@@ -57,7 +58,7 @@ async function message(prompt: string, images: Reference[]) {
 async function parseResponse(res: Response, model: string) {
   const body = record(await res.json().catch(() => null))
   if (body.error) throw apiError(res.status, body)
-  if (!Array.isArray(body.output)) throw new RequestError('对话响应不完整，请核对网络与用量。')
+  if (!Array.isArray(body.output)) throw new RequestError(tr('对话响应不完整，请核对网络与用量。'))
   const outputs = body.output.map(record)
   const text = outputs
     .filter((x) => x.type === 'message' && Array.isArray(x.content))
@@ -84,10 +85,10 @@ export function chatImage(options: ChatOptions): Promise<Result> {
     const model = mainModel(options.mainModel)
     const images = [...(options.references ?? options.images)]
     if (options.markup || options.previous_request_id || options.encrypted_edit_state || s.store) {
-      throw new RequestError('对话创作不支持标注或编辑状态，请切换为普通编辑。')
+      throw new RequestError(tr('对话创作不支持标注或编辑状态，请切换为普通编辑。'))
     }
-    if (s.n !== 1 || streaming(s)) throw new RequestError('对话创作请使用单张并关闭流式传输。')
-    if (!['auto', 'edit', 'generate'].includes(action)) throw new RequestError('请选择对话操作。')
+    if (s.n !== 1 || streaming(s)) throw new RequestError(tr('对话创作请使用单张并关闭流式传输。'))
+    if (!['auto', 'edit', 'generate'].includes(action)) throw new RequestError(tr('请选择对话操作。'))
     const last = history.findLast((h) => h.image)?.image
     const includeLast =
       last &&
@@ -97,7 +98,7 @@ export function chatImage(options: ChatOptions): Promise<Result> {
       ['image/png', 'image/jpeg', 'image/webp'].includes(last.type)
     if (includeLast) images.push(new File([last], 'previous', { type: last.type }))
     if (action === 'edit' && !images.length)
-      throw new RequestError('请先添加一张参考图或生成一张图片再编辑。')
+      throw new RequestError(tr('请先添加一张参考图或生成一张图片再编辑。'))
     const problem = validate(s, prompt, images, undefined, mask)
     if (problem) throw new RequestError(problem)
     await checkInputs(images, undefined, mask)
@@ -119,8 +120,8 @@ export function chatImage(options: ChatOptions): Promise<Result> {
       store: false,
       max_tool_calls: 1,
       instructions:
-        '根据用户最新要求调用一次图片生成工具，准确保留用户指定的文案与构图。' +
-        (includeLast ? '最后一张输入图是上一轮生成结果。' : ''),
+        tr('根据用户最新要求调用一次图片生成工具，准确保留用户指定的文案与构图。') +
+        (includeLast ? tr('最后一张输入图是上一轮生成结果。') : ''),
       input: [...input, await message(prompt.trim(), images)],
       tools: [tool],
       tool_choice: { type: 'image_generation' },
@@ -133,7 +134,7 @@ export function chatImage(options: ChatOptions): Promise<Result> {
     if (!first) {
       const failure = calls.find((x) => x.error)
       if (failure) throw apiError(res.status, failure)
-      throw new RequestError('对话未返回图片，请检查主模型的生图工具权限或调整指令。主模型可能已计费。')
+      throw new RequestError(tr('对话未返回图片，请检查主模型的生图工具权限或调整指令。主模型可能已计费。'))
     }
     const info = readMeta({ ...first, usage: toolUsage ?? first.usage })
     if (typeof first.revised_prompt === 'string') info.revisedPrompt = first.revised_prompt
@@ -152,9 +153,9 @@ export function assistPrompt(options: AssistantOptions): Promise<{ text: string;
     const { images = [], instruction, prompt } = options
     const model = mainModel(options.mainModel)
     if (!instruction.trim() || (!prompt.trim() && !images.length))
-      throw new RequestError('请填写提示词或添加参考图。')
-    if (Array.from(prompt.trim()).length > 32000) throw new RequestError('提示词最多 32,000 个字符。')
-    if (images.length > 16) throw new RequestError('最多可添加 16 张参考图。')
+      throw new RequestError(tr('请填写提示词或添加参考图。'))
+    if (Array.from(prompt.trim()).length > 32000) throw new RequestError(tr('提示词最多 32,000 个字符。'))
+    if (images.length > 16) throw new RequestError(tr('最多可添加 16 张参考图。'))
     for (const ref of images) {
       if (typeof ref === 'string') {
         const error = validateReference(ref)
@@ -164,7 +165,7 @@ export function assistPrompt(options: AssistantOptions): Promise<{ text: string;
         ref.size >= 50_000_000 ||
         !['image/png', 'image/jpeg', 'image/webp'].includes(ref.type)
       ) {
-        throw new RequestError('请使用小于 50 MB 的 PNG、JPEG 或 WebP 参考图。')
+        throw new RequestError(tr('请使用小于 50 MB 的 PNG、JPEG 或 WebP 参考图。'))
       }
     }
     await checkInputs(images)
@@ -174,12 +175,12 @@ export function assistPrompt(options: AssistantOptions): Promise<{ text: string;
         model,
         store: false,
         instructions: instruction,
-        input: [await message(prompt.trim() || '请根据参考图完成任务。', images)],
+        input: [await message(prompt.trim() || tr('请根据参考图完成任务。'), images)],
         safety_identifier: identifier(options.safety_identifier),
       }),
     )
     const { meta } = await parseResponse(res, model)
-    if (!meta.text) throw new RequestError('未收到文本结果，请检查主模型是否支持这类输入。')
+    if (!meta.text) throw new RequestError(tr('未收到文本结果，请检查主模型是否支持这类输入。'))
     return { text: meta.text, meta }
   })
 }

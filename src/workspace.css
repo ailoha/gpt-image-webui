@@ -267,7 +267,7 @@
   overflow: auto;
   flex: none;
 }
-@media (max-width: 920px) {
+@media (max-width: 990px) {
   .head {
     gap: 12px;
   }
@@ -408,5 +408,14 @@
 @media (max-width: 357px) {
   .head .brand img {
     display: none;
+  }
+}
+
+@media (max-width: 357px) {
+  html:is([lang='en'], [lang='es']) .head .brand strong {
+    display: none;
+  }
+  html:is([lang='en'], [lang='es']) .head .brand img {
+    display: block;
   }
 }

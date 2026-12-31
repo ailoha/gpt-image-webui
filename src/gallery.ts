@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import { galleryDatabase } from './storage'
 import { seal, unseal } from './vault'
 import type { Artwork } from './studio'
@@ -24,7 +25,7 @@ function db() {
     req.onblocked = () => {
       blocked = true
       database = undefined
-      reject(Error('请关闭旧版网站标签页并刷新后重试'))
+      reject(Error(tr('请关闭旧版网站标签页并刷新后重试')))
     }
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains(summaries))
@@ -72,7 +73,7 @@ export async function galleryEncrypted() {
   return !!(await state()).vault
 }
 function session(s: State) {
-  if (s.vault && unlocked?.vault !== s.vault) throw Error('请先解锁作品库')
+  if (s.vault && unlocked?.vault !== s.vault) throw Error(tr('请先解锁作品库'))
   return s.vault ? unlocked : undefined
 }
 async function importSecret(secret: string) {
@@ -84,7 +85,7 @@ export async function unlockGallery(password: string) {
   const { vault } = await state()
   if (!vault) return
   const key = await importSecret(await unseal(vault, password))
-  if (vault !== (await state()).vault || version !== sessionVersion) throw Error('解锁操作已取消')
+  if (vault !== (await state()).vault || version !== sessionVersion) throw Error(tr('解锁操作已取消'))
   unlocked = { vault, key }
 }
 
@@ -108,7 +109,7 @@ export async function pack(data: object) {
 }
 export async function unpack<T>(data: Blob): Promise<T> {
   const length = new DataView(await data.slice(0, 4).arrayBuffer()).getUint32(0)
-  if (length > data.size - 4) throw Error('文件不完整')
+  if (length > data.size - 4) throw Error(tr('文件不完整'))
   let offset = length + 4,
     index = 0
   const json = await data.slice(4, offset).text()
@@ -121,12 +122,12 @@ export async function unpack<T>(data: Blob): Promise<T> {
       offset + v.size > data.size ||
       typeof v.type !== 'string'
     )
-      throw Error('图片附件不完整')
+      throw Error(tr('图片附件不完整'))
     const blob = data.slice(offset, offset + v.size, v.type)
     offset += v.size
     return typeof v.name === 'string' ? new File([blob], v.name, { type: v.type }) : blob
   })
-  if (offset !== data.size) throw Error('文件结构错误')
+  if (offset !== data.size) throw Error(tr('文件结构错误'))
   return obj
 }
 async function encode<T extends { id: string }>(
@@ -150,10 +151,10 @@ async function decode<T extends { id: string }>(
   store: string,
 ): Promise<T> {
   if (!('ciphertext' in data)) {
-    if (key) throw Error('加密状态已改变，请刷新')
+    if (key) throw Error(tr('加密状态已改变，请刷新'))
     return data
   }
-  if (!key) throw Error('请先解锁作品库')
+  if (!key) throw Error(tr('请先解锁作品库'))
   const bytes = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: data.iv, additionalData: encoder.encode(store + data.id) },
     key,
@@ -168,10 +169,10 @@ type Pair = [Stored<Artwork>, Stored<Media>]
 type Parked = { id: string; jobs: import('./useJobs').Job[] }
 const waitingKey = 'waiting'
 export async function parkJobs(jobs: Parked['jobs']) {
-  if (!jobs.length || jobs.some((j) => j.state !== '等待')) throw Error('只能暂存等待中的任务')
+  if (!jobs.length || jobs.some((j) => j.state !== '等待')) throw Error(tr('只能暂存等待中的任务'))
   const s = await state(),
     vault = session(s)
-  if (await get(config, waitingKey)) throw Error('已有暂存队列，请先恢复或删除。')
+  if (await get(config, waitingKey)) throw Error(tr('已有暂存队列，请先恢复或删除。'))
   const stored = await encode({ id: waitingKey, jobs }, vault?.key, config)
   session(s)
   await commit(s, [], [], undefined, false, false, stored)
@@ -183,9 +184,10 @@ async function parked(s: State) {
 export async function restoreJobs(scope: string, isCurrent = () => true) {
   const s = await state(),
     item = await parked(s)
-  if (!isCurrent()) throw Error('已锁定，取消恢复。')
-  if (!item) throw Error('没有暂存的任务。')
-  if (item.jobs.some((j) => j.scope !== scope)) throw Error('请先切回暂存任务时的密钥和项目。')
+  if (!isCurrent()) throw Error(tr('已锁定，取消恢复。'))
+  if (!item) throw Error(tr('没有暂存的任务。'))
+  if (item.jobs.some((j) => j.scope !== scope))
+    throw Error(tr('这些任务属于其他部署或旧密钥，无法在当前项目提交。'))
   session(s)
   await commit(s, [], [], undefined, false, false, null)
   return item.jobs
@@ -252,7 +254,7 @@ async function commit(
       )
     }
     tx.oncomplete = () => resolve()
-    tx.onabort = () => reject(tx.error || Error('作品库已在其他页面更改，请刷新后重试'))
+    tx.onabort = () => reject(tx.error || Error(tr('作品库已在其他页面更改，请刷新后重试')))
   })
 }
 export async function clearGallery() {
@@ -268,7 +270,7 @@ export async function fullArtwork(item: Artwork): Promise<Artwork> {
   if (!item.lazy) return item
   const key = session(await state())?.key
   const row = await get<Stored<Media>>(files, item.id)
-  if (!row) throw Error('无法读取原图，请刷新后重试')
+  if (!row) throw Error(tr('无法读取原图，请刷新后重试'))
   const media = await decode(row, key, files)
   return { ...item, ...media, thumb: item.blob, lazy: false }
 }
@@ -293,7 +295,7 @@ export async function makeThumbnail(blob: Blob): Promise<{ thumb: Blob; actualSi
   canvas.height = Math.max(1, Math.round(h * scale))
   canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
   const thumb = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(Error('缩略图生成失败'))), 'image/webp', 0.78),
+    canvas.toBlob((b) => (b ? resolve(b) : reject(Error(tr('缩略图生成失败')))), 'image/webp', 0.78),
   )
   return { thumb, actualSize: w + 'x' + h }
 }
@@ -338,7 +340,7 @@ export async function saveGallery(items: Artwork[], include = false) {
   const active = session(s)
   const rows: Pair[] = []
   for (const item of items) rows.push(await split(item, active?.key, include, thumbnails))
-  if (active !== session(s)) throw Error('请先解锁作品库')
+  if (active !== session(s)) throw Error(tr('请先解锁作品库'))
   await commit(s, rows, [], undefined, false, true)
   return thumbnails
 }
@@ -350,7 +352,7 @@ export async function labelGallery(items: Artwork[]) {
   const edits: [Stored<Artwork>, Stored<Media>?][] = []
   for (const item of items) {
     const row = await get<Stored<Artwork>>(summaries, item.id)
-    if (!row) throw Error('作品已删除')
+    if (!row) throw Error(tr('作品已删除'))
     const original = await decode(row, key, summaries)
     const { title, folder, starred, tags } = item
     const index = { ...original, title, folder, starred, tags }
@@ -404,7 +406,7 @@ export async function setGalleryPassword(password: string | null) {
   const version = sessionVersion
   let next: Session | undefined
   if (password !== null) {
-    if (password.length < 8) throw Error('口令至少需要 8 个字符')
+    if (password.length < 8) throw Error(tr('口令至少需要 8 个字符'))
     const secret = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
     next = { vault: await seal(secret, password), key: await importSecret(secret) }
   }
@@ -414,7 +416,7 @@ export async function setGalleryPassword(password: string | null) {
   const pairs: Pair[] = []
   for (const item of items) pairs.push(await split(item, next?.key, true))
   session(s)
-  if (version !== sessionVersion) throw Error('加密操作已取消')
+  if (version !== sessionVersion) throw Error(tr('加密操作已取消'))
   const waiting = await parked(s)
   const nextJobs = waiting ? await encode(waiting, next?.key, config) : undefined
   session(s)

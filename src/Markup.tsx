@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import {
   Brush,
@@ -160,7 +161,7 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
   const [hasInk, setHasInk] = useState(false)
   const [canUndo, setCanUndo] = useState(false)
   const [canRedo, setCanRedo] = useState(false)
-  const title = mask ? '遮罩' : '标注'
+  const title = mask ? tr('遮罩') : tr('标注')
   const maxBytes = mask ? 4_000_000 : 50_000_000
 
   useEffect(() => {
@@ -191,7 +192,7 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
       if (!active) return
       const { naturalWidth: w, naturalHeight: h } = img
       if (w * h > 16_777_216) {
-        setError('首图超过 16,777,216 像素。请先在参考图管理中缩小图片。')
+        setError(tr('首图超过 16,777,216 像素。请先在参考图管理中缩小图片。'))
         return
       }
       canvas.width = w
@@ -207,7 +208,7 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
         await overlay.decode()
         if (!active) return
         if (overlay.naturalWidth !== w || overlay.naturalHeight !== h) {
-          setError('已有图层与首图尺寸不一致，请重新选择参考图。')
+          setError(tr('已有图层与首图尺寸不一致，请重新选择参考图。'))
           return
         }
         seed.current = overlay
@@ -217,7 +218,7 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
       setReady(true)
     }
     load().catch(() => {
-      if (active) setError('无法载入图片或创建画布，请缩小图片或换一张参考图。')
+      if (active) setError(tr('无法载入图片或创建画布，请缩小图片或换一张参考图。'))
     })
     return () => {
       active = false
@@ -255,7 +256,7 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
 
   function begin(event: PointerEvent<HTMLCanvasElement>) {
     if (!ready || saving || pen.current || event.button !== 0) return
-    if (tool === 'text' && !text.trim()) return setError('请先输入标注文字，再点选图片。')
+    if (tool === 'text' && !text.trim()) return setError(tr('请先输入标注文字，再点选图片。'))
     const canvas = event.currentTarget
     canvas.setPointerCapture(event.pointerId)
     const { x, y, scale } = point(event)
@@ -331,7 +332,7 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
 
   async function upload(file: File) {
     if (file.type !== 'image/png' || file.size >= maxBytes)
-      return setError('请导入小于 ' + maxBytes / 1e6 + ' MB 的 PNG。')
+      return setError(tr('请导入小于 ') + maxBytes / 1e6 + tr(' MB 的 PNG。'))
     const url = URL.createObjectURL(file)
     setSaving(true)
     try {
@@ -341,10 +342,10 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
       const canvas = layer.current
       if (!canvas) return
       if (img.naturalWidth !== canvas.width || img.naturalHeight !== canvas.height)
-        return setError('请使用与首图同尺寸的 PNG 图层。')
+        return setError(tr('请使用与首图同尺寸的 PNG 图层。'))
       record({ image: img })
     } catch {
-      setError('无法读取此图片。')
+      setError(tr('无法读取此图片。'))
     } finally {
       URL.revokeObjectURL(url)
       setSaving(false)
@@ -360,9 +361,9 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
       const range = alphaRange(canvas.getContext('2d')!)
       if (range.max === 0) {
         if (initial && !download) return onApply()
-        return setError('请先画出需要编辑的位置。')
+        return setError(tr('请先画出需要编辑的位置。'))
       }
-      if (!mask && range.min !== 0) return setError('请留出部分透明区域，用线条圈出要修改的位置即可。')
+      if (!mask && range.min !== 0) return setError(tr('请留出部分透明区域，用线条圈出要修改的位置即可。'))
       let output = canvas
       if (mask) {
         output = document.createElement('canvas')
@@ -378,11 +379,11 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
           ctx.putImageData(pixels, 0, 0)
         }
         if (alphaRange(ctx).min !== 0)
-          return setError('遮罩至少需要一处完全透明的选区。请扩大选区或减小羽化。')
+          return setError(tr('遮罩至少需要一处完全透明的选区。请扩大选区或减小羽化。'))
       }
       const blob = await png(output)
       if (canvas !== layer.current) return
-      if (blob.size >= maxBytes) return setError('图层过大。请简化笔迹或缩小首图。')
+      if (blob.size >= maxBytes) return setError(tr('图层过大。请简化笔迹或缩小首图。'))
       const file = new File([blob], mask ? 'mask.png' : 'markup.png', { type: 'image/png' })
       if (download) {
         const a = document.createElement('a')
@@ -392,7 +393,7 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
         setTimeout(() => URL.revokeObjectURL(a.href), 30000)
       } else onApply(file)
     } catch {
-      setError('无法导出图层，请缩小图片后重试。')
+      setError(tr('无法导出图层，请缩小图片后重试。'))
     } finally {
       setSaving(false)
     }
@@ -419,29 +420,29 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
       <header className="markup-head">
         <h2 id="markup-title">
           <Brush size={19} />
-          {mask ? '局部重绘' : '标注参考图'}
+          {mask ? tr('局部重绘') : tr('标注参考图')}
         </h2>
-        <button type="button" aria-label={'关闭' + title} onClick={onClose}>
+        <button type="button" aria-label={tr('关闭{0}', title)} onClick={onClose}>
           <X size={20} />
         </button>
       </header>
       <p className="markup-tip">
         {mask
-          ? '涂抹要修改的区域。红色选区将导出为全透明像素，羽化在导出时生效。'
-          : '圈出要修改的位置，再用提示词说明改动和需要保留的细节。'}
+          ? tr('涂抹要修改的区域。红色选区将导出为全透明像素，羽化在导出时生效。')
+          : tr('圈出要修改的位置，再用提示词说明改动和需要保留的细节。')}
       </p>
       <div className="markup-stage">
-        {!ready && !error && <span role="status">正在载入图片…</span>}
+        {!ready && !error && <span role="status">{tr('正在载入图片…')}</span>}
         <div
           className="markup-sheet"
           hidden={!ready}
           style={{ transform: 'translate(' + offset.x + 'px,' + offset.y + 'px) scale(' + zoom + ')' }}
         >
-          <img ref={photo} alt="首张参考图" draggable={false} />
+          <img ref={photo} alt={tr('首张参考图')} draggable={false} />
           <canvas
             ref={layer}
             style={{ opacity: mask ? opacity / 100 : 1, cursor: tool === 'move' ? 'grab' : 'crosshair' }}
-            aria-label={'在参考图上绘制' + title}
+            aria-label={tr('在参考图上绘制{0}', title)}
             onPointerDown={begin}
             onPointerMove={move}
             onPointerUp={end}
@@ -461,8 +462,8 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
                   <button
                     key={id}
                     type="button"
-                    title={label}
-                    aria-label={label}
+                    title={tr(label)}
+                    aria-label={tr(label)}
                     aria-pressed={tool === id}
                     onClick={() => setTool(id)}
                   >
@@ -472,8 +473,8 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
               <span className="markup-gap" />
               <button
                 type="button"
-                title="缩小"
-                aria-label="缩小画布"
+                title={tr('缩小')}
+                aria-label={tr('缩小画布')}
                 disabled={zoom <= 0.25}
                 onClick={() => setZoom(Math.max(0.25, zoom / 1.5))}
               >
@@ -481,8 +482,8 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
               </button>
               <button
                 type="button"
-                title="放大"
-                aria-label="放大画布"
+                title={tr('放大')}
+                aria-label={tr('放大画布')}
                 disabled={zoom >= 32}
                 onClick={() => setZoom(Math.min(32, zoom * 1.5))}
               >
@@ -490,17 +491,17 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
               </button>
               <button
                 type="button"
-                title="适应窗口"
+                title={tr('适应窗口')}
                 onClick={() => {
                   setZoom(1)
                   setOffset({ x: 0, y: 0 })
                 }}
               >
-                适应
+                {tr('适应')}
               </button>
               <button
                 type="button"
-                title="原始尺寸"
+                title={tr('原始尺寸')}
                 onClick={() => {
                   setZoom(layer.current!.width / layer.current!.clientWidth)
                   setOffset({ x: 0, y: 0 })
@@ -513,19 +514,19 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
               <input
                 type="text"
                 value={text}
-                placeholder="输入内容后点选位置"
+                placeholder={tr('输入内容后点选位置')}
                 maxLength={80}
                 onChange={(e) => setText(e.target.value)}
               />
             )}
             <div className="markup-tools">
               {!mask && (
-                <div className="markup-palette" role="group" aria-label="画笔颜色">
+                <div className="markup-palette" role="group" aria-label={tr('画笔颜色')}>
                   {inks.map(([label, value]) => (
                     <button
                       key={label}
                       type="button"
-                      aria-label={label}
+                      aria-label={tr(label)}
                       aria-pressed={color === value}
                       onClick={() => setColor(value)}
                     >
@@ -535,10 +536,10 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
                 </div>
               )}
               <label>
-                粗细
+                {tr('粗细')}
                 <input
                   type="range"
-                  aria-label="画笔粗细"
+                  aria-label={tr('画笔粗细')}
                   min="1"
                   max={mask ? 128 : 48}
                   value={size}
@@ -548,10 +549,10 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
               {mask && (
                 <>
                   <label>
-                    显色
+                    {tr('显色')}
                     <input
                       type="range"
-                      aria-label="遮罩透明度"
+                      aria-label={tr('遮罩透明度')}
                       min="10"
                       max="95"
                       value={opacity}
@@ -559,10 +560,11 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
                     />
                   </label>
                   <label>
-                    羽化 {feather}px
+                    {tr('羽化 ')}
+                    {feather}px
                     <input
                       type="range"
-                      aria-label="羽化"
+                      aria-label={tr('羽化')}
                       min="0"
                       max="32"
                       value={feather}
@@ -578,7 +580,7 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
                 ref={picker}
                 type="file"
                 accept="image/png"
-                aria-label={'导入' + title + ' PNG'}
+                aria-label={tr('导入{0} PNG', title)}
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   if (file) void upload(file)
@@ -587,38 +589,43 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
               />
               <button type="button" onClick={() => picker.current?.click()}>
                 <Upload />
-                导入
+                {tr('导入')}
               </button>
               <button type="button" disabled={!hasInk} onClick={() => void apply(true)}>
                 <Download />
-                导出
+                {tr('导出')}
               </button>
               <span className="markup-gap" />
               {mask && (
                 <>
                   <button type="button" onClick={() => record('all')}>
-                    全选
+                    {tr('全选')}
                   </button>
                   <button type="button" onClick={() => record('invert')}>
-                    反选
+                    {tr('反选')}
                   </button>
                 </>
               )}
-              <button type="button" title="撤销 (⌘/Ctrl + Z)" disabled={!canUndo} onClick={() => undo()}>
+              <button
+                type="button"
+                title={tr('撤销 (⌘/Ctrl + Z)')}
+                disabled={!canUndo}
+                onClick={() => undo()}
+              >
                 <Undo2 />
-                撤销
+                {tr('撤销')}
               </button>
               <button
                 type="button"
-                title="重做 (⌘/Ctrl + Shift + Z)"
+                title={tr('重做 (⌘/Ctrl + Shift + Z)')}
                 disabled={!canRedo}
                 onClick={() => undo(true)}
               >
                 <Redo2 />
-                重做
+                {tr('重做')}
               </button>
               <button type="button" disabled={!hasInk} onClick={() => record('clear')}>
-                清空
+                {tr('清空')}
               </button>
             </div>
           </fieldset>
@@ -631,7 +638,7 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
       )}
       <footer className="markup-actions">
         <button type="button" onClick={onClose}>
-          取消
+          {tr('取消')}
         </button>
         <button
           type="button"
@@ -640,7 +647,7 @@ export default function Markup({ image, initial, mask = false, onApply, onClose 
           onClick={() => void apply()}
         >
           <Check size={16} />
-          {saving ? '正在保存…' : (initial && !hasInk ? '移除' : '应用') + title}
+          {saving ? tr('正在保存…') : tr(initial && !hasInk ? '移除{0}' : '应用{0}', title)}
         </button>
       </footer>
     </dialog>

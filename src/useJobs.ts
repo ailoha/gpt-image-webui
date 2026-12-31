@@ -1,5 +1,6 @@
+import { tr } from './i18n.ts'
 import { useState, useRef, useEffect } from 'react'
-import { generate, validate, estimate, type Result, type ApiContext, type ApiMeta } from './api'
+import { generate, validate, estimate, type Result, type ApiMeta } from './api'
 import { chatImage, type ChatTurn } from './assistant'
 import { buildPrompt, type Draft } from './Composer'
 import {
@@ -8,7 +9,6 @@ import {
   readLedger,
   forecast,
   checkLimits,
-  scopeId,
   defaultLimits,
   metering,
   local,
@@ -43,13 +43,13 @@ export function describeError(e: unknown) {
     clientId?: string
   }
   return [
-    x.message || '请求失败',
+    x.message || tr('请求失败'),
     x.status && 'HTTP ' + x.status,
     x.code,
-    x.param && '参数 ' + x.param,
-    x.stage && '审核阶段 ' + x.stage,
-    x.requestId && '请求编号 ' + x.requestId,
-    x.clientId && '本地编号 ' + x.clientId,
+    x.param && tr('参数 ') + x.param,
+    x.stage && tr('审核阶段 ') + x.stage,
+    x.requestId && tr('请求编号 ') + x.requestId,
+    x.clientId && tr('本地编号 ') + x.clientId,
   ]
     .filter(Boolean)
     .join('\n')
@@ -58,10 +58,10 @@ export type Completed = (job: Job, data: Result) => Promise<string[]>
 export const pending = (job: Job) => job.state === '执行中' || job.state === '等待'
 export const quoted = (draft: Draft) => estimate(draft.settings) ?? undefined
 export function useJobs(
-  key: string,
-  context: ApiContext,
+  scope: string,
   completed: Completed,
   notify: (v: string) => void,
+  publicSite: boolean,
 ) {
   const [jobs, setJobs] = useState<Job[]>([])
   const [paused, pause] = useState(false)
@@ -79,11 +79,11 @@ export function useJobs(
     setJobs((list) => list.map((j) => (j.id === id ? { ...j, ...patch } : j)))
   }
   function record(r: RecordRow) {
-    if (!writeLocal('request/' + r.id, r)) notify('用量仅在本页保留，请检查本地空间')
+    if (!writeLocal('request/' + r.id, r)) notify(tr('用量仅在本页保留，请检查本地空间'))
     setRows((prev) => [r, ...prev.filter((v) => v.id !== r.id)])
   }
   function saveLimits(v: Limits) {
-    if (!writeLocal('limits', v)) notify('预算仅在本页生效')
+    if (!writeLocal('limits', v)) notify(tr('预算仅在本页生效'))
     updateLimits(v)
   }
   useEffect(() => {
@@ -116,8 +116,7 @@ export function useJobs(
     fail('')
   }
   async function enqueue(drafts: Draft[], parentId?: string, conversation?: Conversation, review = false) {
-    if (lock.current || !drafts.length || !key) return false
-    const version = revision.current
+    if (lock.current || !drafts.length || !scope) return false
     const problem = drafts
       .map((d) => validate(d.settings, buildPrompt(d), d.references ?? d.images, d.markup, d.mask))
       .find(Boolean)
@@ -126,13 +125,11 @@ export function useJobs(
       return false
     }
     if (conversation && jobs.some((j) => j.conversation && pending(j))) {
-      notify('请等待当前对话完成')
+      notify(tr('请等待当前对话完成'))
       return false
     }
     lock.current = true
     try {
-      const scope = await scopeId(key, context.organization, context.project)
-      if (version !== revision.current) return false
       const queued = live.current.filter((j) => pending(j) && !rows.some((r) => r.id === j.id))
       const { subtotal, unknown } = forecast(drafts.map((d) => d.settings))
       const { blocked, warnings } = checkLimits(
@@ -148,15 +145,15 @@ export function useJobs(
       if (review || warnings.length) {
         const message = [
           drafts.length +
-            ' 次请求，共 ' +
+            tr(' 次请求，共 ') +
             drafts.reduce((n, d) => n + d.settings.n, 0) +
-            ' 张，已知预计输出费 ' +
+            tr(' 张，已知预计输出费 ') +
             asUsd(subtotal) +
             '。',
-          unknown ? unknown + ' 项输出费用待定。' : '',
-          '输入及主模型另计。',
+          unknown ? unknown + tr(' 项输出费用待定。') : '',
+          tr('输入及主模型另计。'),
           ...warnings,
-          '确认提交？',
+          tr('确认提交？'),
         ]
           .filter(Boolean)
           .join('\n')
@@ -207,16 +204,16 @@ export function useJobs(
     let submitted = false,
       received = false
     try {
-      if (job.scope !== (await scopeId(key, context.organization, context.project)))
-        throw new Error('密钥或项目已切换，停止提交。')
+      if (job.scope !== scope) throw new Error(tr('当前项目已更改，已停止提交。'))
       controller.signal.throwIfAborted()
-      record(row)
-      submitted = true
       const options = {
         ...d,
-        ...context,
+        publicSite,
+        onSubmit: () => {
+          record(row)
+          submitted = true
+        },
         clientId: id,
-        key,
         signal: controller.signal,
         prompt: buildPrompt(d),
         onPreview: (preview: Blob, index: number) => {
@@ -264,7 +261,7 @@ export function useJobs(
     } catch (e) {
       if (revision.current !== version) return
       const aborted = controller.signal.aborted
-      const error = aborted ? '已停止等待。OpenAI 可能仍会完成请求并计费。' : describeError(e)
+      const error = aborted ? tr('已停止等待。OpenAI 可能仍会完成请求并计费。') : describeError(e)
       const ex = e as { status?: number; code?: string; requestId?: string }
       if (submitted && !received)
         record({
@@ -287,7 +284,7 @@ export function useJobs(
     }
   }
   useEffect(() => {
-    if (stalled.current || paused || !key) return
+    if (stalled.current || paused || !scope) return
     // Count newly started requests until their ledger records land on the next render.
     let reserved = jobs
       .filter((j) => active.current.has(j.id) && !rows.some((r) => r.id === j.id))
@@ -304,7 +301,7 @@ export function useJobs(
       }
       void run(job)
     }
-  }, [jobs, limit, paused, key, limits, rows])
+  }, [jobs, limit, paused, scope, limits, rows])
   function logText(meta: ApiMeta, start: number, model: string, error = false) {
     record({
       id: meta.clientId || crypto.randomUUID(),
@@ -320,13 +317,19 @@ export function useJobs(
       ...metering(meta),
     })
   }
+  useEffect(
+    () => () => {
+      revision.current++
+      stalled.current = true
+      for (const c of active.current.values()) c.abort()
+      active.current.clear()
+    },
+    [],
+  )
   const session = revision.current
   return {
     isCurrent: () => session === revision.current,
-    async scope() {
-      if (!key) throw Error('请先配置或解锁 API Key。')
-      return scopeId(key, context.organization, context.project)
-    },
+    scope,
     jobs,
     setJobs,
     paused,

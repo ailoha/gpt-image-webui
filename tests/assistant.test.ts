@@ -87,9 +87,9 @@ test('conversation sends one specific image tool, local context and latest pictu
   })
   assert.equal(calls.length, 1)
   const { path, headers, body } = calls[0]
-  assert.equal(path, 'https://api.openai.com/v1/responses')
-  assert.equal(headers.get('OpenAI-Project'), 'proj_123')
-  assert.equal(headers.get('Authorization'), 'Bearer ' + options.key)
+  assert.equal(path, '/api/studio?op=chat')
+  assert.equal(headers.get('OpenAI-Project'), null)
+  assert.equal(headers.get('Authorization'), null)
   assert.equal(JSON.stringify(body).includes(options.key), false)
   assert.equal(body.model, options.mainModel)
   assert.equal(body.store, false)

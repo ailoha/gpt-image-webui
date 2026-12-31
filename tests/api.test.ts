@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import test, { type TestContext } from 'node:test'
 import {
-  checkKey,
+  checkConnection,
   estimate,
   generate,
   validate,
@@ -95,17 +95,18 @@ test('2.6 output estimates match the OpenAI calculator across all qualities and 
   assert.equal(estimate({ ...settings, output_format: 'svg' }), null)
 })
 
-test('checking a key reads the list of models once and filters unrelated model IDs', async (t) => {
+test('checking the backend reads the list of models once and filters unrelated model IDs', async (t) => {
   const seen = intercept(t, () => Response.json({ data: [{ id: 'unrelated' }, { id: settings.model }] }))
-  assert.deepEqual(await checkKey('  ' + input.key, input.signal), [settings.model])
+  assert.deepEqual(await checkConnection(input.signal), [settings.model])
   assert.equal(seen.length, 1)
   const { url, init } = seen[0]
-  assert.equal(url, 'https://api.openai.com/v1/models')
-  assert.equal(init.method, 'GET')
-  assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer ' + input.key)
+  assert.equal(url, '/api/studio?op=models')
+  assert.equal(init.method, 'POST')
+  assert.equal(new Headers(init.headers).get('Authorization'), null)
+  assert.equal(new Headers(init.headers).get('X-Image-WebUI'), '1')
   assert.equal(init.redirect, 'error')
-  assert.equal(init.credentials, 'omit')
-  assert.equal(init.referrerPolicy, 'no-referrer')
+  assert.equal(init.credentials, 'same-origin')
+  assert.equal(init.referrerPolicy, 'same-origin')
   assert.equal(init.cache, 'no-store')
 })
 
@@ -114,7 +115,7 @@ test('JSON generations allowlist fields and compute a single cost for the whole 
   const seen = intercept(t, () => Response.json({ data: [img, img], usage }))
   const result = await generate({ ...input, settings: { ...settings, n: 2, partial_images: 2 } })
   const { url, init } = seen[0]
-  assert.equal(url, 'https://api.openai.com/v1/images/generations')
+  assert.equal(url, '/api/studio?op=generate')
   assert.equal(init.method, 'POST')
   assert.equal(new Headers(init.headers).get('Content-Type'), 'application/json')
   assert.deepEqual(JSON.parse(String(init.body)), {
@@ -150,7 +151,7 @@ test('edits use multipart files in order with a separate markup layer and generi
     settings: { ...settings, output_format: 'webp', output_compression: 0 },
   })
   const { url, init } = seen[0]
-  assert.equal(url, 'https://api.openai.com/v1/images/edits')
+  assert.equal(url, '/api/studio?op=edit')
   assert.equal(new Headers(init.headers).has('Content-Type'), false)
   const form = init.body as FormData
   assert.deepEqual(
@@ -264,7 +265,6 @@ test('network failures, API errors, and bad image data never echo upstream text 
 test('no requests for cancelled, invalid or mislabeled inputs', async (t) => {
   const seen = intercept(t, () => imageResult())
   await assert.rejects(generate({ ...input, signal: AbortSignal.abort() }), { name: 'AbortError' })
-  await assert.rejects(generate({ ...input, key: '  ' }), /API Key/)
   await assert.rejects(generate({ ...input, prompt: '' }), /画面/)
   const fake = new File(['<html>'], 'fake.png', { type: 'image/png' })
   await assert.rejects(generate({ ...input, images: [fake] }), /识别/)
@@ -328,7 +328,7 @@ test('mixed JSON references preserve order, do not fetch third-party URLs, and o
     settings: { ...settings, moderation: 'low', safety_identifier: 'test-user-4' },
   })
   assert.equal(seen.length, 1)
-  assert.equal(seen[0].url, 'https://api.openai.com/v1/images/edits')
+  assert.equal(seen[0].url, '/api/studio?op=edit')
   const data = JSON.parse(String(seen[0].init.body))
   assert.deepEqual(data.images, [
     { image_url: refs[0] },
@@ -399,7 +399,7 @@ test('mask validates dimensions, multipart and JSON fields, conflicts and GIF li
   assert.equal(seen.length, 3)
 })
 
-test('saved edits use same project headers, request IDs and explicit continuation without image uploads', async (t) => {
+test('saved edits ignore client project headers and use request IDs and explicit continuation without image uploads', async (t) => {
   const seen = intercept(t, () =>
     Response.json({ data: [{ b64_json: png }] }, { headers: { 'X-Request-ID': 'req_' + seen.length } }),
   )
@@ -415,8 +415,8 @@ test('saved edits use same project headers, request IDs and explicit continuatio
   assert.equal(first.meta.requestId, 'req_1')
   assert.equal(first.meta.clientId, 'client-1')
   const headers = new Headers(seen[0].init.headers)
-  assert.equal(headers.get('OpenAI-Organization'), 'org-a')
-  assert.equal(headers.get('OpenAI-Project'), 'proj_X')
+  assert.equal(headers.get('OpenAI-Organization'), null)
+  assert.equal(headers.get('OpenAI-Project'), null)
   assert.equal(headers.get('X-Client-Request-Id'), 'client-1')
   assert.deepEqual(JSON.parse(String(seen[0].init.body)).images, [
     { image_url: 'data:image/png;base64,' + png },
@@ -428,14 +428,13 @@ test('saved edits use same project headers, request IDs and explicit continuatio
   })
   assert.equal(next.meta.requestId, 'req_2')
   const data = JSON.parse(String(seen[1].init.body))
-  assert.equal(seen[1].url, 'https://api.openai.com/v1/images/edits')
+  assert.equal(seen[1].url, '/api/studio?op=edit')
   assert.equal(data.store, true)
   assert.equal(data.previous_request_id, 'req_1')
   assert.equal('images' in data, false)
   await generate({ ...input, previous_request_id: 'req_2' })
   assert.equal(JSON.parse(String(seen[2].init.body)).store, false)
   await assert.rejects(generate({ ...options, images: [linked], previous_request_id: 'req_3' }))
-  await assert.rejects(generate({ ...options, project: 'bad\nproject' }))
   assert.equal(seen.length, 3)
 })
 
