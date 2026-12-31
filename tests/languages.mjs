@@ -88,6 +88,39 @@ async function exercise(width) {
     await page.reload()
     await page.getByRole('heading', { name: 'Iniciar sesión' }).waitFor()
     await switchTo('en')
+    const loginStatus = origin + '/api/auth'
+    const fallback = (route) =>
+      route.fulfill({
+        json: {
+          configured: true,
+          authenticated: false,
+          password: false,
+          github: true,
+          githubOrigin: origin,
+          setupIssue: 'password_length',
+        },
+      })
+    await page.route(loginStatus, fallback)
+    await page.reload()
+    await page.getByRole('link', { name: 'Continue with GitHub' }).waitFor()
+    assert.equal(await page.locator('input[name="password"]').count(), 0)
+    for (const [id, localized] of [
+      ['en', '8 Han characters'],
+      ['zh-CN', '8 个汉字'],
+      ['zh-TW', '8 個漢字'],
+      ['ja', '漢字を 8 字'],
+      ['es', '8 caracteres chinos'],
+    ]) {
+      await switchTo(id)
+      await page.getByText(localized, { exact: false }).waitFor()
+      await check(id + ' password issue')
+    }
+    await switchTo('en')
+    await page.unroute(loginStatus, fallback)
+    await page.reload()
+    await page.getByLabel('Access password', { exact: true }).fill('𠀀'.repeat(257))
+    await page.getByRole('button', { name: 'Open studio' }).click()
+    await page.getByText('The access password can have at most 256 characters.').waitFor()
     await page.getByLabel('Access password', { exact: true }).fill('wrong')
     await page.getByRole('button', { name: 'Open studio' }).click()
     await page.getByText('Incorrect password. Try again.', { exact: true }).waitFor()

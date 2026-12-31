@@ -32,9 +32,21 @@ export function sameSite(req) {
   )
 }
 
+// Count Unicode code points, including supplementary CJK characters. Match the
+// original password exactly. Only the minimum length ignores outer whitespace.
+function passwordIssue(value, key) {
+  if (!value) return
+  const trimmed = value.trim()
+  if (!value.isWellFormed() || /[\r\n]/.test(value) || /^sk-/i.test(trimmed) || (key && trimmed === key))
+    return 'password_invalid'
+  if (Array.from(value).length > 256) return 'password_length'
+  if (Array.from(trimmed).length < 12 && (trimmed.match(/\p{Script=Han}/gu)?.length ?? 0) < 8)
+    return 'password_length'
+}
+
 export function config(req, env = process.env) {
   const origin = originOf(req)
-  const password = env.ACCESS_PASSWORD || ''
+  const rawPassword = env.ACCESS_PASSWORD || ''
   const pub = env.ALLOW_PUBLIC_ACCESS === 'true'
   const client = env.GITHUB_CLIENT_ID?.trim() || ''
   const ghSecret = env.GITHUB_CLIENT_SECRET?.trim() || ''
@@ -52,22 +64,19 @@ export function config(req, env = process.env) {
   const organization = env.OPENAI_ORG_ID?.trim() || ''
   const ready =
     !!key && /^[!-~]+$/.test(key) && [project, organization].every((v) => /^[a-zA-Z0-9_-]{0,128}$/.test(v))
-  // An absent or broken password configuration must never silently publish a paid API.
-  const enabled = pub
-    ? !password && !githubSet
-    : !!(password || github) &&
-      (!password ||
-        (password.trim().length >= 12 &&
-          password.length <= 256 &&
-          !password.startsWith('sk-') &&
-          password !== key)) &&
-      (!githubSet || github)
+  // Each private method must stand on its own. An invalid credential must
+  // never count as absent when checking for a public/private conflict.
+  const issue = passwordIssue(rawPassword, key)
+  const password = issue ? '' : rawPassword
+  const conflict = pub && !!(rawPassword || githubSet)
+  const enabled = pub ? !conflict : !!(password || github)
+  const setupIssue = conflict ? 'conflict' : issue || (githubSet && !github ? 'github' : undefined)
   const secret = mac(
-    env.SESSION_SECRET || key || ghSecret || password,
+    env.SESSION_SECRET || key || ghSecret || rawPassword,
     JSON.stringify([
       'session-v1',
       origin,
-      password,
+      rawPassword,
       client,
       ghSecret,
       owner,
@@ -80,6 +89,7 @@ export function config(req, env = process.env) {
   const local = !env.VERCEL && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)
   return {
     enabled,
+    setupIssue,
     ready,
     pub,
     origin,
@@ -139,6 +149,7 @@ export function session(req, cfg) {
 function describe(cfg, s) {
   return {
     configured: cfg.enabled,
+    ...(cfg.setupIssue && { setupIssue: cfg.setupIssue }),
     password: cfg.enabled && !!cfg.password,
     github: cfg.enabled && cfg.github,
     ...(cfg.enabled && cfg.github && { githubOrigin: cfg.callbackOrigin }),

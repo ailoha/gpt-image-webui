@@ -70,7 +70,7 @@ test('all paid endpoints and upload operations require a server session before p
     { ACCESS_PASSWORD: 'short' },
     { ALLOW_PUBLIC_ACCESS: 'yes' },
     { ...env, ALLOW_PUBLIC_ACCESS: 'true' },
-    { ...env, GITHUB_USER_ID: '1' },
+    { GITHUB_USER_ID: '1' },
     { ...github, GITHUB_USER_ID: 'anybody' },
     { ...github, SITE_ORIGIN: 'http://insecure.example' },
   ]) {
@@ -78,6 +78,89 @@ test('all paid endpoints and upload operations require a server session before p
     assert.equal(data.authenticated, false)
     assert.equal(data.configured, false)
   }
+})
+
+test('password sign-in accepts eight Han characters, counts code points and preserves exact input', async () => {
+  for (const value of [
+    '测试口令仅供验证',
+    '测试口令仅供验证!',
+    '𠀀'.repeat(8),
+    '𠀀'.repeat(256),
+    '文'.repeat(256),
+    'a'.repeat(12),
+    ' 测试口令仅供验证 ',
+    '密'.repeat(7) + 'abcde',
+  ]) {
+    const cfg = { ...env, ...github, ACCESS_PASSWORD: value }
+    const status = await (await auth(get(), cfg, noExternal)).json()
+    assert.equal(status.password, true)
+    assert.equal(status.github, true)
+    assert.equal(status.setupIssue, undefined)
+    const res = await auth(loginRequest(value), cfg, noExternal)
+    assert.equal(res.status, 200)
+    assert.equal((await res.json()).method, 'password')
+    const wrong = value === value.trim() ? value + '错' : value.trim()
+    assert.equal((await auth(loginRequest(wrong), cfg, noExternal)).status, 401)
+  }
+})
+
+test('a disabled password is never accepted or treated as a public opt-in, even if GitHub works', async () => {
+  for (const value of [
+    '密'.repeat(7),
+    '𠀀'.repeat(7),
+    '密'.repeat(7) + 'abcd',
+    'a'.repeat(11) + ' ',
+    ' '.repeat(12),
+    '😀'.repeat(6),
+    '文'.repeat(257),
+    '𠀀'.repeat(257),
+  ]) {
+    const cfg = { ...env, ACCESS_PASSWORD: value }
+    for (const withGitHub of [false, true]) {
+      const opts = withGitHub ? { ...cfg, ...github } : cfg
+      const status = await (await auth(get(), opts, noExternal)).json()
+      assert.equal(status.setupIssue, 'password_length')
+      assert.equal(status.configured, withGitHub)
+      assert.equal(status.password, false)
+      assert.equal(status.github, withGitHub)
+      assert.equal(status.authenticated, false)
+      assert(!JSON.stringify(status).includes(value))
+      assert.equal((await auth(loginRequest(value), opts, noExternal)).status, 403)
+      assert.equal((await auth(get('github'), opts, noExternal)).status, withGitHub ? 303 : 405)
+      assert.equal((await studio(request('generate', image), opts, noExternal)).status, 401)
+    }
+    const conflict = { ...cfg, ALLOW_PUBLIC_ACCESS: 'true' }
+    const state = await (await auth(get(), conflict, noExternal)).json()
+    assert.equal(state.configured, false)
+    assert.equal(state.setupIssue, 'conflict')
+    assert.equal((await studio(request('generate', image), conflict, noExternal)).status, 401)
+  }
+})
+
+test('private login methods validate independently and never accept API keys as passwords', async () => {
+  for (const value of [
+    ' sk-1234567890123',
+    env.OPENAI_API_KEY,
+    ' ' + env.OPENAI_API_KEY,
+    env.ACCESS_PASSWORD + '\n',
+  ]) {
+    const cfg = { ...env, ...github, ACCESS_PASSWORD: value }
+    const state = await (await auth(get(), cfg, noExternal)).json()
+    assert.equal(state.setupIssue, 'password_invalid')
+    assert.equal(state.github, true)
+    assert.equal(state.password, false)
+    assert.equal((await auth(loginRequest(value), cfg, noExternal)).status, 403)
+  }
+  const partial = { ...env, GITHUB_USER_ID: '1234' }
+  const state = await (await auth(get(), partial, noExternal)).json()
+  assert.equal(state.setupIssue, 'github')
+  assert.equal(state.github, false)
+  assert.equal(state.password, true)
+  assert.equal((await auth(get('github'), partial, noExternal)).status, 403)
+  assert.equal((await auth(loginRequest(), partial, noExternal)).status, 200)
+  const cookie = await session()
+  const changed = { ...env, ...github, ACCESS_PASSWORD: '太短' }
+  assert.equal((await (await auth(get('', cookie), changed, noExternal)).json()).authenticated, false)
 })
 
 test('password, signed secure cookie, expiration, credential rotation, origin binding and logout', async () => {
@@ -149,7 +232,7 @@ test('local continuation uses a stable non-secret server project scope', () => {
 })
 
 test('GitHub PKCE is bound to the browser and only the configured numeric user ID can sign in', async () => {
-  const cfg = { ...env, ...github }
+  const cfg = { ...env, ...github, ACCESS_PASSWORD: '测试短密码' }
   const first = await auth(get('github'), cfg, noExternal)
   const url = new URL(first.headers.get('location')!)
   assert.equal(url.origin, 'https://github.com')

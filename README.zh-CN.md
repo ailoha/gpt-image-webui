@@ -12,10 +12,10 @@
 
 **推荐使用密码保护。** 点击下方按钮创建自己的副本，在 Vercel 填写两个变量。
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ACCESS_PASSWORD&envDescription=%E5%A1%AB%E5%86%99%20OpenAI%20%E9%A1%B9%E7%9B%AE%E5%AF%86%E9%92%A5%E5%92%8C%E7%8B%AC%E7%AB%8B%E7%9A%84%E8%AE%BF%E9%97%AE%E5%AF%86%E7%A0%81%EF%BC%8C%E5%AF%86%E7%A0%81%E8%87%B3%E5%B0%91%2012%20%E4%B8%AA%E5%AD%97%E7%AC%A6%E3%80%82&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.zh-CN.md%23%E7%8E%AF%E5%A2%83%E5%8F%98%E9%87%8F)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ACCESS_PASSWORD&envDescription=%E5%A1%AB%E5%86%99%20OpenAI%20%E9%A1%B9%E7%9B%AE%E5%AF%86%E9%92%A5%E5%92%8C%E7%8B%AC%E7%AB%8B%E7%9A%84%E8%AE%BF%E9%97%AE%E5%AF%86%E7%A0%81%E3%80%82%E5%AF%86%E7%A0%81%E8%87%B3%E5%B0%91%2012%20%E4%B8%AA%E5%AD%97%E7%AC%A6%E6%88%96%E5%8C%85%E5%90%AB%E8%87%B3%E5%B0%91%208%20%E4%B8%AA%E6%B1%89%E5%AD%97%EF%BC%8C%E6%9C%80%E9%95%BF%20256%20%E4%B8%AA%E5%AD%97%E7%AC%A6%E3%80%82&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.zh-CN.md%23%E7%8E%AF%E5%A2%83%E5%8F%98%E9%87%8F)
 
 1. 在 OpenAI 创建[专用项目密钥](https://platform.openai.com/api-keys)，授予图片生成和编辑权限。先确认[所属组织和可用额度](https://platform.openai.com/settings/organization/billing/credit-grants)。
-2. 将密钥填入 `OPENAI_API_KEY`，另外给 `ACCESS_PASSWORD` 设置一个 12 至 256 个字符的随机密码。请勿将两者写入代码、Git 或 `VITE_*` 变量。
+2. 将密钥填入 `OPENAI_API_KEY`，另外给 `ACCESS_PASSWORD` 设置独立且难猜的密码。密码至少 12 个字符，或包含至少 8 个汉字，总长度不超过 256 个字符。请勿将两者写入代码、Git 或 `VITE_*` 变量。
 3. 部署完成后打开自己的站点，用密码登录。在「设置 → 检测连接」可以检查模型列表。这一步需要读取模型的权限，不会生成图片，也不能确认实际生图权限或余额。
 4. 建议先选 1024 × 1024、低画质、1 张，完成后到 [Usage](https://platform.openai.com/usage) 核对项目用量。
 
@@ -39,7 +39,7 @@
 
 ## 环境变量
 
-在 Vercel 项目「Settings → Environment Variables」配置。真实凭据建议只用于 Production，并对密钥启用 Sensitive。**变更后重新部署才会生效。** 切换访问模式或轮换密钥时，也请检查旧部署的访问权限。
+在 Vercel 项目「Settings → Environment Variables」配置。建议把密码、API Key 和客户端密钥的类型设为 [Secret](https://vercel.com/docs/environment-variables/sensitive-environment-variables)，只用于 Production。Secret 保存后无法回看，请先在密码管理器中保存密码。**变更后重新部署才会生效。** 切换访问模式或轮换密钥时，也请检查旧部署的访问权限。
 
 | 变量 | 用途 |
 | --- | --- |
@@ -51,6 +51,12 @@
 | `OPENAI_ORG_ID`、`OPENAI_PROJECT_ID` | 可选。项目需要指定组织或项目请求头时填写。 |
 | `OPENAI_TEXT_MODELS` | 可选。对话和提示词助手的主模型白名单，英文逗号分隔。默认 `gpt-5.4-mini,gpt-5.4`，需开放 Responses API 权限。 |
 | `SESSION_SECRET`、`SESSION_VERSION` | 可选。前者用于会话签名，后者用于控制会话版本。修改版本并重新部署后，旧 Cookie 无法用于新部署。 |
+
+### 登录入口消失时
+
+密码和 GitHub 登录分别校验。密码不符合要求时，配置有效的 GitHub 登录仍可使用。私人站点没有任何有效的登录方式时会保持锁定。公开访问与登录凭据同时配置时，即使凭据无效，也不会开放访问。
+
+`ACCESS_PASSWORD` 需填单行文本，按 Unicode 码点计数，生僻汉字也只算一个。首尾空格不计入最低长度，登录时仍需逐字匹配，建议不要添加首尾空格。在 Production 环境保存修改后，重新部署即可生效。
 
 ### GitHub 登录
 

@@ -64,6 +64,11 @@
   font-size: 12px;
   text-align: center;
 }
+.access-issue {
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .access-field {
   height: 46px;
   border-radius: 11px;

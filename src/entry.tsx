@@ -16,9 +16,13 @@ export type Account = {
   expires?: number
   scope: string
 }
-type Access = { configured: boolean; github: boolean; githubOrigin?: string; password: boolean } & (
-  Account | { authenticated: false }
-)
+type Access = {
+  configured: boolean
+  github: boolean
+  githubOrigin?: string
+  password: boolean
+  setupIssue?: 'password_length' | 'password_invalid' | 'github' | 'conflict'
+} & (Account | { authenticated: false })
 const eventKey = projectName + ':work:'
 const denied = new URLSearchParams(location.search).get('auth') === 'denied'
 if (denied) history.replaceState(null, '', location.pathname)
@@ -37,6 +41,25 @@ function Loading() {
     </div>
   )
 }
+function setupMessage(issue: Access['setupIssue']) {
+  switch (issue) {
+    case 'password_length':
+      return tr(
+        '密码登录已停用。请将 ACCESS_PASSWORD 设为至少 12 个字符或包含至少 8 个汉字，最长 256 个字符，然后重新部署。',
+      )
+    case 'password_invalid':
+      return tr(
+        '密码登录已停用。请为 ACCESS_PASSWORD 设置独立的单行密码，不能使用 API 密钥，然后重新部署。',
+      )
+    case 'github':
+      return tr('GitHub 登录配置不完整。请检查 GitHub 凭据、用户编号和站点地址后重新部署。')
+    case 'conflict':
+      return tr('公开访问和登录配置冲突。请关闭公开访问或移除登录凭据后重新部署。')
+    default:
+      return tr('请站点管理员检查访问密码或 GitHub 登录配置后重新部署。')
+  }
+}
+
 function Entry() {
   useLanguage()
   const [status, setStatus] = useState<Access>()
@@ -68,6 +91,11 @@ function Entry() {
     e.preventDefault()
     const form = e.currentTarget
     const password = new FormData(form).get('password')
+    // HTML maxLength counts UTF-16 units and can silently cut a pasted CJK password.
+    if (typeof password !== 'string' || Array.from(password).length > 256) {
+      warn('访问密码最多 256 个字符。')
+      return
+    }
     const seq = ++pending.current
     setBusy(true)
     warn('')
@@ -222,7 +250,6 @@ function Entry() {
                       type={visible ? 'text' : 'password'}
                       placeholder={tr('输入访问密码')}
                       name="password"
-                      maxLength={256}
                       autoComplete="current-password"
                     />
                     <button
@@ -248,10 +275,18 @@ function Entry() {
                   {tr('使用 GitHub 登录')}
                 </a>
               )}
-              <p className="access-note">{tr('仅限获得授权的用户访问')}</p>
+              {status.setupIssue ? (
+                <p role="status" className="access-issue">
+                  {setupMessage(status.setupIssue)}
+                </p>
+              ) : (
+                <p className="access-note">{tr('仅限获得授权的用户访问')}</p>
+              )}
             </>
           ) : status ? (
-            <p>{tr('请站点管理员检查访问密码或 GitHub 登录配置后重新部署。')}</p>
+            <p role="status" className="access-issue">
+              {setupMessage(status.setupIssue)}
+            </p>
           ) : (
             <button className="secondary" onClick={() => location.reload()}>
               {tr('重新加载')}

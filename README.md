@@ -12,10 +12,10 @@ A self-hosted studio for GPT Image 2.6. Generate 4K images, edit with references
 
 **Password protection is recommended.** This button creates your own copy and asks for two values.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ACCESS_PASSWORD&envDescription=Use%20a%20project%20API%20key%20and%20a%20separate%20site%20password%20of%20at%20least%2012%20characters.&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.md%23environment-variables)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ACCESS_PASSWORD&envDescription=Use%20your%20project%20API%20key%20and%20a%20separate%20password%20%2812%2B%20characters%20or%20at%20least%208%20Han%20characters%2C%20up%20to%20256%20total%29.&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.md%23environment-variables)
 
 1. Create a dedicated [OpenAI project key](https://platform.openai.com/api-keys) with image generation and editing access. Check the [organization and available credits](https://platform.openai.com/settings/organization/billing/credit-grants).
-2. Enter it as `OPENAI_API_KEY` in Vercel. Set `ACCESS_PASSWORD` to a separate random password of 12–256 characters. Keep both out of Git, browser code and `VITE_*` variables.
+2. Enter it as `OPENAI_API_KEY` in Vercel. Set `ACCESS_PASSWORD` to a separate, hard-to-guess password. Use at least 12 characters or include at least 8 Han characters, up to 256 characters total. Keep both out of Git, browser code and `VITE_*` variables.
 3. Deploy, open the new site and sign in. Under **Settings → Test connection**, you can check the model list without generating an image. This optional check requires model read access and cannot verify billing or image permissions.
 4. Start with one low-quality 1024 × 1024 image. Review [project usage](https://platform.openai.com/usage) after your first request.
 
@@ -39,7 +39,7 @@ Enter your project key and type `true` for `ALLOW_PUBLIC_ACCESS`. Leave password
 
 ## Environment variables
 
-Use **Vercel → Project → Settings → Environment Variables**. Scope real credentials to Production and mark them sensitive where appropriate. **Redeploy after changing variables.** Review old deployment URLs if changing access modes or rotating secrets.
+Use **Vercel → Project → Settings → Environment Variables**. Use [Secret](https://vercel.com/docs/environment-variables/sensitive-environment-variables) for passwords, API keys and client secrets. Save your password in a password manager first. Set real credentials for Production only. **Redeploy after changing variables.** Review old deployment URLs if changing access modes or rotating secrets.
 
 | Variable | Purpose |
 | --- | --- |
@@ -51,6 +51,12 @@ Use **Vercel → Project → Settings → Environment Variables**. Scope real cr
 | `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` | Optional routing headers for projects that require them. |
 | `OPENAI_TEXT_MODELS` | Optional comma-separated allowlist for prompt assistance and chat. Defaults to `gpt-5.4-mini,gpt-5.4`. Requires Responses API access. |
 | `SESSION_SECRET`, `SESSION_VERSION` | Optional additional signing secret and session version. Change the version and redeploy to invalidate old cookies on the new deployment. |
+
+### If a sign-in option is missing
+
+Each login method is checked independently. If a password is invalid, a configured GitHub login still works. With no valid login the private site stays locked. Public access always conflicts with sign-in credentials, including invalid ones.
+
+Use a single line for `ACCESS_PASSWORD`. Each Unicode code point counts once, including supplementary Han characters. Outer whitespace does not count toward the minimum, but the exact password must match, including spaces. Avoid leading and trailing spaces. Save it in Production and redeploy.
 
 ### GitHub sign-in
 
