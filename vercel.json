@@ -22,7 +22,10 @@
       ]
     }
   },
-  "rewrites": [{ "source": "/analytics", "destination": "/index.html" }],
+  "rewrites": [
+    { "source": "/analytics", "destination": "/index.html" },
+    { "source": "/analytics/", "destination": "/index.html" }
+  ],
   "headers": [
     {
       "source": "/(.*)",

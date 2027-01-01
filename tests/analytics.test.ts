@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { analytics } from '../api/analytics.js'
 import { auth, config, signed } from '../server/access.mjs'
@@ -67,6 +68,18 @@ function fixture() {
   }
   return { store, report }
 }
+
+test('the production host serves both analytics paths without a catch-all rewrite', () => {
+  const { rewrites } = JSON.parse(readFileSync('vercel.json', 'utf8'))
+  for (const source of ['/analytics', '/analytics/']) {
+    assert(
+      rewrites.some(
+        (rule: { source: string; destination: string }) =>
+          rule.source === source && rule.destination === '/index.html',
+      ),
+    )
+  }
+})
 
 test('off by default, requires a private site, storage and the signed GitHub owner session', async () => {
   const { store } = fixture()
