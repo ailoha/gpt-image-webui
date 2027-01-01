@@ -47,8 +47,8 @@ export function source(req, cfg, user) {
   }
 }
 
-export async function history(cfg, store) {
-  const data = await store.read(path(cfg))
+export async function history(cfg, store, forUpdate = false) {
+  const data = await store.read(path(cfg), { forUpdate })
   if (!data) return { events: [], days, limit }
   if (!data.etag) throw Error('Missing version')
   const rows = await new Response(data.stream).json()
@@ -83,15 +83,29 @@ function warn(stage, err) {
   console.warn('Activity write failed [' + stage + ' ' + reason + sdk + ']')
 }
 
+// One read-back per live instance while verifying the storage fix. Checking
+// the result must never retry the write or expose any of the stored fields.
+let checked = false
+async function confirmWrite(cfg, store, event) {
+  checked = true
+  const { events } = await history(cfg, store)
+  const saved = events.find(
+    (row) => row.at === event.at && row.action === event.action && row.network === event.network,
+  )
+  if (saved && isIP(saved.network)) console.info('Activity write verified')
+  else console.warn('Activity write verification failed')
+}
+
 async function append(cfg, event, store) {
   // The lightweight deployment never loads the storage SDK for logging.
   store ??= (await import('./job-store.mjs')).jobStore
   for (let attempt = 0; ; attempt++) {
-    const { events, etag } = await history(cfg, store)
+    const { events, etag } = await history(cfg, store, true)
     events.unshift(event)
     events.sort((a, b) => b.at - a.at)
     try {
       await store.write(path(cfg), JSON.stringify(events.slice(0, limit)), etag, days)
+      if (!checked && !store.defer) return confirmWrite(cfg, store, event)
       return
     } catch (err) {
       // A concurrent create/update may win. Never overwrite a newer log or

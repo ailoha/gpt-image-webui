@@ -1,12 +1,31 @@
-import { del, get, put } from '@vercel/blob'
+import { del, get, head, put } from '@vercel/blob'
 import { send } from '@vercel/queue'
 
 // Only this adapter sees storage credentials. None of its URLs reach a client.
 export const jobStore = {
-  async read(path) {
-    const response = await get(path, { access: 'private', useCache: false })
+  async read(path, { forUpdate = false } = {}) {
+    // A compressed representation may carry a weak ETag. If-Match needs the
+    // actual object version, even when the decoded JSON is identical.
+    const latest = () =>
+      get(path, {
+        access: 'private',
+        useCache: false,
+        ...(forUpdate && { headers: { 'accept-encoding': 'identity' } }),
+      })
+    let response = await latest()
     if (response?.statusCode !== 200) return null
-    return { stream: response.stream, etag: response.blob.etag }
+    let etag = response.blob.etag
+    if (forUpdate && /^W\//i.test(etag)) {
+      await response.stream.cancel()
+      // Read the canonical version BEFORE fetching fresh contents. A concurrent
+      // change after head() makes the subsequent conditional write fail safely.
+      // Never pair a newer version with the previous response's stale contents.
+      etag = (await head(path)).etag
+      if (!etag || /^W\//i.test(etag)) throw Error('Missing version')
+      response = await latest()
+      if (response?.statusCode !== 200) throw Error('Missing version')
+    }
+    return { stream: response.stream, etag }
   },
   async write(path, data, etag, ttlDays) {
     const blob = await put(path, data, {
