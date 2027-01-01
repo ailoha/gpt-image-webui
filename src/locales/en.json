@@ -1099,6 +1099,6 @@
   "本站未启用访问与用量统计。": "Site analytics are disabled.",
   "正在读取统计…": "Loading site activity…",
   "暂时无法读取统计，请刷新重试。": "Couldn’t load activity. Refresh to try again.",
-  "本站记录访问时间、设备类型、粗略地区、完整 IP 地址和 AI 用量。": "This site logs visit times, device types, approximate regions, full IP addresses and AI usage.",
+  "本站记录访问时间、设备类型、完整 IP 地址、IP 所在的大致省市和 AI 用量。": "This site logs visit times, device types, full IP addresses, approximate regions and cities based on IP, and AI usage.",
   "请求失败 {0} 次，结果未知 {1} 次。": "Failed requests {0} · Unconfirmed {1}."
 }

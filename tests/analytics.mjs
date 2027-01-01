@@ -1,25 +1,47 @@
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright-core'
+import { chromium, webkit } from 'playwright-core'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './site.mjs'
+import { placeNames } from '../server/places/index.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const port = 5359
+const useWebKit = process.env.WEBUI_WEBKIT === '1'
+const port = useWebKit ? 5391 : 5359
 const origin = 'http://127.0.0.1:' + port
 const site = await createServer({
   root,
-  cacheDir: root + 'node_modules/.analytics-cache',
+  cacheDir: root + (useWebKit ? 'node_modules/.analytics-webkit-cache' : 'node_modules/.analytics-cache'),
   server: { host: '127.0.0.1', port, strictPort: true, hmr: false },
   logLevel: 'error',
 })
 const ipv4 = '203.0.113.97'
 const ipv6 = '2001:0db8:1234:5678:9abc:def0:1234:abcd'
+const locations = [
+  { country: 'CN', region: 'GD', city: 'Shenzhen' },
+  { country: 'US', region: 'CA', city: 'San Francisco' },
+  { country: 'CN', region: '11', city: 'Beijing Shi' },
+  { country: 'JP', region: '13', city: 'Tokyo' },
+  { country: 'CN', region: 'ZJ', city: 'Hangzhou' },
+  { country: 'BR', region: 'SP', city: 'São Paulo' },
+  { country: 'GB', region: 'ENG', city: 'Newcastle upon Tyne' },
+  { country: 'CN', region: 'SH', city: '上海市' },
+  { country: 'JP', city: 'Kobe' },
+  { country: 'DE', region: 'NW', city: 'Mönchengladbach' },
+  { country: 'ES', region: 'PV', city: 'Donostia-San Sebastián' },
+  { country: 'NZ', region: 'HKB', city: 'Taumatawhakatangihangakoauauotamateapokaiwhenuakitanatahu' },
+  { country: 'JP' },
+  {},
+  { country: 'CN', region: 'FJ' },
+  { country: 'HK', city: 'Hong Kong' },
+  { country: 'SG', city: 'Singapore' },
+  { country: 'US', region: 'XYZ', city: 'Example City' },
+]
 const events = Array.from({ length: 48 }, (_, i) => ({
   at: Date.now() - (i === 47 ? 12 * 86400000 : i * 90000),
   action: ['generate', 'visit', 'chat', 'login'][i % 4],
   method: i % 3 ? 'password' : 'github',
   device: i % 3 ? 'iPhone · Safari' : 'Windows · Chrome',
-  country: i % 3 ? 'JP' : 'US',
+  ...locations[i % locations.length],
   network: i === 12 ? '203.0.113.*' : i === 13 ? '2001:db8:fbaf::/48' : i % 3 ? ipv6 : ipv4,
   session: 's' + (i % 9),
   ...(i % 2 === 0 && {
@@ -34,12 +56,14 @@ const events = Array.from({ length: 48 }, (_, i) => ({
 let browser
 try {
   await site.listen()
-  browser = await chromium.launch({
-    channel: 'chrome',
-    headless: true,
-    args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
-  })
-  await Promise.all([1440, 375, 320].map(exercise))
+  browser = useWebKit
+    ? await webkit.launch({ headless: true })
+    : await chromium.launch({
+        channel: 'chrome',
+        headless: true,
+        args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
+      })
+  await Promise.all([1440, useWebKit ? 390 : 375, 320].map(exercise))
 } finally {
   await browser?.close()
   await site.close()
@@ -86,7 +110,13 @@ async function exercise(width) {
       if (mode === 'fail' || mode === 'expired')
         return route.fulfill({ status: mode === 'fail' ? 503 : 401, json: {} })
       return route.fulfill({
-        json: { current: 's0', days: 30, limit: 1000, events: mode === 'empty' ? [] : events },
+        json: {
+          current: 's0',
+          days: 30,
+          limit: 1000,
+          events: mode === 'empty' ? [] : events,
+          places: mode === 'empty' ? {} : placeNames(events),
+        },
       })
     }
     issues.push(u.pathname)
@@ -96,7 +126,7 @@ async function exercise(width) {
     const clipped = await page.evaluate(() =>
       [
         ...document.querySelectorAll(
-          'html,.analytics,.an-panel,.an-stats,.an-tabs,button,.analytics li,.analytics li small,.an-address',
+          'html,.analytics,.an-panel,.an-stats,.an-tabs,button,.analytics li,.analytics li small,.an-address,.an-place',
         ),
       ]
         .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
@@ -136,10 +166,32 @@ async function exercise(width) {
     await records.waitFor()
     await count(sections.nth(1), 5)
     await count(records, 15)
+    // ICU's localized territory names can differ between WebKit and Chrome.
+    const territory = (code, lang = 'en') =>
+      page.evaluate(
+        ([code, lang]) => new Intl.DisplayNames([lang], { type: 'region' }).of(code),
+        [code, lang],
+      )
+    const cn = await territory('CN')
     for (const panel of [sections.nth(1), records]) {
       const addresses = await panel.locator('.an-address').allTextContents()
       assert(addresses.includes(ipv4) && addresses.includes(ipv6))
+      const places = await panel.locator('.an-place').allTextContents()
+      assert.deepEqual(places.slice(0, 5), [
+        cn + ' · Guangdong · Shenzhen',
+        'United States · California · San Francisco',
+        cn + ' · Beijing',
+        'Japan · Tokyo',
+        cn + ' · Zhejiang · Hangzhou',
+      ])
     }
+    const location = (n) => records.locator('li').nth(n).locator('.an-place')
+    assert.equal(await location(5).textContent(), 'Brazil · São Paulo')
+    assert.equal(await location(7).textContent(), cn + ' · Shanghai')
+    assert.equal(await location(8).textContent(), 'Japan · Kobe')
+    assert.equal(await location(12).textContent(), 'Japan')
+    assert.equal(await location(13).count(), 0)
+    assert.equal(await location(14).textContent(), cn + ' · Fujian')
     const addresses = await records.locator('.an-address').allTextContents()
     assert(addresses.includes('203.0.113.*') && addresses.includes('2001:db8:fbaf::/48'))
     assert.deepEqual((await page.locator('.an-stats strong').allTextContents()).slice(0, 4), [
@@ -160,6 +212,9 @@ async function exercise(width) {
     await count(sections.nth(1), 5)
     await records.locator('.an-more button').first().click()
     await count(records, 45)
+    assert.equal(await location(15).textContent(), await territory('HK'))
+    assert.equal(await location(16).textContent(), 'Singapore')
+    assert.equal(await location(17).textContent(), 'United States · Example City')
     await records.locator('.an-more button').first().click()
     await count(records, 47)
     await records.locator('.an-tabs button').last().click()
@@ -173,9 +228,24 @@ async function exercise(width) {
     for (const lang of ['zh-TW', 'ja', 'es', 'zh-CN']) {
       await page.locator('.language-choice select').selectOption(lang)
       await page.locator('html[lang="' + lang + '"]').waitFor()
+      const expected = {
+        'zh-TW': '廣東省 · 深圳市',
+        ja: '広東省 · Shenzhen',
+        es: 'Provincia de Cantón · Shenzhen',
+        'zh-CN': '广东省 · 深圳市',
+      }[lang]
+      await records.locator('.an-place').filter({ hasText: expected }).first().waitFor()
+      assert((await sections.nth(1).locator('.an-place').first().textContent()).endsWith(expected))
       await check()
     }
     await page.evaluate(() => window.scrollTo(0, 0))
+    const localCN = await territory('CN', 'zh-CN')
+    assert.equal(await location(0).textContent(), localCN + ' · 广东省 · 深圳市')
+    assert.equal(await location(1).textContent(), '美国 · 加利福尼亚州 · 旧金山')
+    assert.equal(await location(2).textContent(), localCN + ' · 北京市')
+    assert.equal(await location(3).textContent(), '日本 · 东京都')
+    assert.equal(await location(7).textContent(), localCN + ' · 上海市')
+    assert.equal(await location(14).textContent(), localCN + ' · 福建省')
     await shot('an-zh')
     assert.equal(queries, 1)
     mode = 'fail'
@@ -193,11 +263,12 @@ async function exercise(width) {
     await page.getByRole('link', { name: '返回工作台' }).click()
     await page.locator('.access-form').waitFor()
     assert.equal(await page.getByText(/完整 IP 地址/).count(), 1)
+    assert.equal(await page.getByText(/大致省市/).count(), 1)
     assert.equal(visits, 1)
     assert.deepEqual(issues, [])
     console.log(
       width,
-      'analytics permissions, full IPv4/IPv6, old networks, filters, totals, translations, mobile layout and reauthentication OK',
+      'analytics permissions, localized IP regions and cities, full IPv4/IPv6, old networks, filters, totals, translations, mobile layout and reauthentication OK',
     )
   } catch (e) {
     await shot('an-error')

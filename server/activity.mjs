@@ -36,14 +36,38 @@ function device(ua) {
   return [os === 'Macintosh' ? 'Mac' : os, browser].filter(Boolean).join(' · ')
 }
 
+// Vercel encodes non-ASCII city names as UTF-8 percent escapes. A malformed
+// header must not interrupt sign-in, generation or an otherwise usable event.
+function cityName(value) {
+  if (!value || value.length > 900) return
+  try {
+    const name = decodeURIComponent(value.replaceAll('+', ' ')).normalize('NFC')
+    if (
+      name.length <= 100 &&
+      /^[\p{L}\p{M}\p{N}\p{Zs}.'’ʻʼ·()/‐‑–-]+$/u.test(name) &&
+      /\p{L}/u.test(name) &&
+      !/^(unknown|undefined|null|n\/a)$/i.test(name.trim())
+    )
+      return name.trim().replace(/\p{Zs}+/gu, ' ')
+  } catch {
+    // Retain the country, region and IP when the city cannot be decoded.
+  }
+}
+
 export function source(req, cfg, user) {
-  const country = req.headers.get('x-vercel-ip-country') || ''
+  const { headers } = req
+  const code = headers.get('x-vercel-ip-country')?.toUpperCase()
+  const country = code && /^[A-Z]{2}$/.test(code) ? code : undefined
+  const area = headers.get('x-vercel-ip-country-region')?.toUpperCase()
+  const region = country && area?.startsWith(country + '-') ? area.slice(3) : area
   return {
     method: user?.method || 'guest',
     session: sessionTag(cfg, user),
-    device: device(req.headers.get('user-agent') || ''),
-    country: /^[A-Z]{2}$/.test(country) ? country : undefined,
-    network: clientAddress(req.headers),
+    device: device(headers.get('user-agent') || ''),
+    country,
+    region: country && region && /^[A-Z0-9]{1,3}$/.test(region) ? region : undefined,
+    city: cityName(headers.get('x-vercel-ip-city')),
+    network: clientAddress(headers),
   }
 }
 

@@ -1,4 +1,5 @@
 import { config, fail, json, session } from '../server/access.mjs'
+import { placeNames } from '../server/places/index.mjs'
 import { history, sessionTag } from '../server/activity.mjs'
 
 export async function analytics(req, env = process.env, store) {
@@ -16,7 +17,7 @@ export async function analytics(req, env = process.env, store) {
   try {
     store ??= (await import('../server/job-store.mjs')).jobStore
     const { events, days, limit } = await history(cfg, store)
-    return json({ events, days, limit, current: sessionTag(cfg, user) })
+    return json({ events, places: placeNames(events), days, limit, current: sessionTag(cfg, user) })
   } catch {
     return fail('analytics_unavailable', 503)
   }

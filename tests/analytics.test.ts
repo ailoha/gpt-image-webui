@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { analytics } from '../api/analytics.js'
 import { auth, config, signed } from '../server/access.mjs'
 import { record, source } from '../server/activity.mjs'
+import { placeNames } from '../server/places/index.mjs'
 import { studio } from '../server/studio.mjs'
 import { jobs, consume } from '../server/jobs.mjs'
 import { memoryStore } from './store.mjs'
@@ -142,11 +143,13 @@ test('fixed OAuth destination, account checks and session privacy and complete v
     'user-agent': 'iPhone Safari/600 secret-ua',
     'x-vercel-forwarded-for': '203.0.113.97',
     'x-vercel-ip-country': 'JP',
+    'x-vercel-ip-country-region': '14',
+    'x-vercel-ip-city': 'Yokohama',
   }
   const info = await auth(get('auth', session, headers), env, noNetwork, store)
   const status = await info.json()
   assert.equal(status.analytics, true)
-  assert(!JSON.stringify(status).includes('203.0.113.97'))
+  assert.doesNotMatch(JSON.stringify(status), /203\.0\.113\.97|Yokohama|Kanagawa/)
   await auth(get('auth', session), env, noNetwork, store)
   await auth(get('auth', '', { ...headers, 'sec-fetch-site': 'cross-site' }), env, noNetwork, store)
   await auth(
@@ -176,6 +179,12 @@ test('fixed OAuth destination, account checks and session privacy and complete v
   const visit = rows.find((r: any) => r.action === 'visit' && r.method === 'github')
   assert.equal(visit.network, '203.0.113.97')
   assert.equal(visit.country, 'JP')
+  assert.equal(visit.region, '14')
+  assert.equal(visit.city, 'Yokohama')
+  assert.equal(data.places['JP-14']['zh-CN'], '神奈川县')
+  assert.equal(data.places['JP-14'].en, 'Kanagawa')
+  assert.equal(data.places['JP-14/Yokohama']['zh-CN'], '横滨市')
+  assert.equal(Object.keys(data.places).length, 2)
   assert.equal(visit.device, 'iPhone · Safari')
   assert.doesNotMatch(
     JSON.stringify(data),
@@ -198,9 +207,148 @@ test('record just the validated edge address, never a free-form proxy header', (
     assert.equal(address({ 'x-vercel-forwarded-for': value }), undefined)
 })
 
+test('IP location uses only Vercel headers and never records coordinates or postal codes', () => {
+  const locate = (headers: Record<string, string>) => source(get('auth', '', headers), cfg)
+  const raw = {
+    'x-vercel-ip-country': 'cn',
+    'x-vercel-ip-country-region': 'CN-GD',
+    'x-vercel-ip-city': encodeURIComponent('深圳市'),
+    'x-vercel-ip-latitude': '12.34567',
+    'x-vercel-ip-longitude': '76.54321',
+    'x-vercel-ip-postal-code': '0001212',
+    'x-vercel-id': 'sfo1::fra1::abc',
+    'x-vercel-ip-timezone': 'Asia/Shanghai',
+  }
+  const client = locate(raw)
+  assert.equal(client.country, 'CN')
+  assert.equal(client.region, 'GD')
+  assert.equal(client.city, '深圳市')
+  assert.doesNotMatch(JSON.stringify(client), /12\.34567|76\.54321|0001212|sfo1|Shanghai/)
+  const proxy = locate({
+    'x-vercel-id': 'sfo1::fra1',
+    'cf-ipcountry': 'CN',
+    'x-ip-country-region': 'GD',
+    'x-forwarded-city': 'Guangzhou',
+    'cf-ipcity': 'Guangzhou',
+  })
+  assert.equal(proxy.country, undefined)
+  assert.equal(proxy.region, undefined)
+  assert.equal(proxy.city, undefined)
+  for (const [input, city] of [
+    ['San%20Francisco', 'San Francisco'],
+    ['New+York', 'New York'],
+    ['Sa%CC%83o%20Paulo', 'São Paulo'],
+    ['Xi%27an', "Xi'an"],
+    [encodeURIComponent('臺北市'), '臺北市'],
+    [encodeURIComponent('القاهرة'), 'القاهرة'],
+    ['Saint-%C3%89tienne', 'Saint-Étienne'],
+  ])
+    assert.equal(locate({ 'x-vercel-ip-city': input }).city, city)
+})
+
+test('incomplete and malformed geolocation never breaks access or loses valid fields', async () => {
+  const { store, report } = fixture()
+  const headers = {
+    'x-vercel-ip-country': 'CN',
+    'x-vercel-ip-country-region': '33',
+    'x-real-ip': '192.0.2.5',
+  }
+  const locate = (area: string, city: string) =>
+    source(
+      get('auth', '', {
+        ...headers,
+        'x-vercel-ip-country-region': area,
+        'x-vercel-ip-city': city,
+      }),
+      cfg,
+    )
+  for (const city of [
+    '%',
+    '%A1',
+    'X%0A',
+    '%00a',
+    '%3Cscript%3E',
+    '1234',
+    'unknown',
+    'X%E2%80%AEy',
+    'A'.repeat(101),
+    'B'.repeat(901),
+    'x%2520Y',
+  ]) {
+    const row = locate('33', city)
+    assert.equal(row.city, undefined, city)
+    assert.equal(row.region, '33')
+    assert.equal(row.network, '192.0.2.5')
+  }
+  for (const region of ['', 'US-GA', 'Guangdong', 'a,b', '22:1', 'A 2']) {
+    const row = locate(region, 'Hangzhou')
+    assert.equal(row.region, undefined)
+    assert.equal(row.city, 'Hangzhou')
+    assert.equal(row.country, 'CN')
+  }
+  const login = await auth(
+    post(
+      'auth?op=login',
+      { password: env.ACCESS_PASSWORD },
+      {
+        ...headers,
+        'x-vercel-ip-city': '%E0%A4%A',
+      },
+    ),
+    env,
+    noNetwork,
+    store,
+  )
+  assert.equal(login.status, 200)
+  const { events, places } = await report()
+  assert.equal(events.length, 1)
+  assert.equal(events[0].city, undefined)
+  assert.equal(places['CN-33']['zh-CN'], '浙江省')
+  assert.equal(places['CN-33'].en, 'Zhejiang')
+})
+
+test('names are localized by country and province, include only reported places and never fill old records', () => {
+  const rows = [
+    ['CN', 'JS', 'Suzhou'],
+    ['CN', '34', 'Suzhou'],
+    ['CN', '44', 'Guangzhou Shi'],
+    ['CN', 'SN', 'Xi’an'],
+    ['CN', 'SC', 'Chengdu'],
+    ['CN', 'GD', 'Unknown Town'],
+    ['CN', 'GD', 'constructor'],
+    ['US', 'CA', 'San Francisco'],
+    ['CA', 'ON', 'Ottawa'],
+    ['GB', 'ENG', 'London'],
+    ['JP', '13', 'Tokyo'],
+    ['CN', 'ZZZ', 'Suzhou'],
+  ].map(([country, region, city]) => ({ country, region, city }))
+  const labels = placeNames([...rows, ...rows, { country: 'CN' }, {}])
+  assert.equal(labels['CN-JS/Suzhou']['zh-CN'], '苏州市')
+  assert.equal(labels['CN-34/Suzhou']['zh-CN'], '宿州市')
+  assert.equal(labels['CN-44/Guangzhou Shi']['zh-TW'], '廣州市')
+  assert.equal(labels['CN-SN/Xi’an']['zh-CN'], '西安市')
+  assert.equal(labels['CN-SC/Chengdu']['zh-CN'], '成都市')
+  assert.equal(labels['CN-GD/Unknown Town'], undefined)
+  assert.equal(labels['CN-GD/constructor'], undefined)
+  assert.equal(labels['CN-ZZZ/Suzhou'], undefined)
+  assert.equal(labels['US-CA'].en, 'California')
+  assert.equal(labels['US-CA/San Francisco']['zh-CN'], '旧金山')
+  assert.equal(labels['US-CA/San Francisco']['zh-TW'], '舊金山')
+  assert.equal(labels['CA-ON'].en, 'Ontario')
+  assert.equal(labels['GB-ENG'].es, 'Inglaterra')
+  assert.equal(labels['JP-13'].ja, '東京都')
+  assert.equal(labels['CN-SH'], undefined)
+  assert.deepEqual(placeNames([{ country: 'US' }, {}]), {})
+})
+
 test('old masked networks stay unchanged and only the owner can read new addresses', async () => {
   const { store, report } = fixture()
-  const headers = { 'x-real-ip': '203.0.113.99' }
+  const headers = {
+    'x-real-ip': '203.0.113.99',
+    'x-vercel-ip-country': 'CN',
+    'x-vercel-ip-country-region': 'GD',
+    'x-vercel-ip-city': 'Shenzhen',
+  }
   for (const network of ['203.0.113.*', '2001:db8:abcd::/48']) {
     record(cfg, { ...source(get('auth'), cfg), network }, 'visit', store)
   }
@@ -211,8 +359,11 @@ test('old masked networks stay unchanged and only the owner can read new address
     store,
   )
   assert.equal(login.status, 200)
-  assert(!JSON.stringify(await login.json()).includes('203.0.113.99'))
-  const { events } = await report()
+  assert.doesNotMatch(JSON.stringify(await login.json()), /203\.0\.113\.99|Shenzhen|广东省/)
+  const { events, places } = await report()
+  assert.equal(places['CN-GD/Shenzhen']['zh-CN'], '深圳市')
+  assert.equal(events.find((r: any) => r.action === 'login').city, 'Shenzhen')
+  assert(events.filter((r: any) => r.action === 'visit').every((r: any) => !r.city && !r.region))
   assert.deepEqual(events.map((r: any) => r.network).sort(), [
     '2001:db8:abcd::/48',
     '203.0.113.*',
@@ -221,7 +372,7 @@ test('old masked networks stay unchanged and only the owner can read new address
   for (const authCookie of ['', cookie('password')]) {
     const denied = await analytics(get('analytics', authCookie), env, store)
     assert.equal(denied.status, authCookie ? 403 : 401)
-    assert(!JSON.stringify(await denied.json()).includes('203.0.113'))
+    assert.doesNotMatch(JSON.stringify(await denied.json()), /203\.0\.113|Shenzhen|广东省|深圳市|places/)
   }
 })
 
@@ -235,7 +386,16 @@ test('large and chunked image responses are forwarded intact and counted once wi
     usage,
   })
   const res = await studio(
-    post('studio?op=generate', { ...input, n: 2 }, { 'x-real-ip': '198.51.100.90' }),
+    post(
+      'studio?op=generate',
+      { ...input, n: 2 },
+      {
+        'x-real-ip': '198.51.100.90',
+        'x-vercel-ip-country': 'US',
+        'x-vercel-ip-country-region': 'CA',
+        'x-vercel-ip-city': 'San%20Jose',
+      },
+    ),
     env,
     async () =>
       new Response(
@@ -257,6 +417,8 @@ test('large and chunked image responses are forwarded intact and counted once wi
   assert.equal(events.length, 1)
   const [row] = events
   assert.equal(row.network, '198.51.100.90')
+  assert.equal(row.region, 'CA')
+  assert.equal(row.city, 'San Jose')
   assert.equal(row.state, 'ok')
   assert.equal(row.action, 'generate')
   assert.equal(row.images, 2)
@@ -359,6 +521,9 @@ test('background charges are recorded from the winning claim only, never from re
     'x-client-request-id': id,
     'user-agent': 'Mozilla/5.0 (Linux; Android 15) Chrome/100',
     'x-vercel-forwarded-for': '2001:db8:abcd:ef12::87',
+    'x-vercel-ip-country': 'CN',
+    'x-vercel-ip-country-region': 'ZJ',
+    'x-vercel-ip-city': 'Hangzhou',
   }
   const request = (op: string) => jobs(post('jobs?op=' + op, input, headers), env, store)
   for (let i = 0; i < 2; i++) assert.equal((await request('generate')).status, 202)
@@ -382,10 +547,12 @@ test('background charges are recorded from the winning claim only, never from re
   assert.equal(events[0].images, 1)
   assert.equal(events[0].device, 'Android · Chrome')
   assert.equal(events[0].network, '2001:db8:abcd:ef12::87')
+  assert.equal(events[0].region, 'ZJ')
+  assert.equal(events[0].city, 'Hangzhou')
   assert.equal(events[0].tokens, 70)
   assert(!JSON.stringify(events).includes(id))
   assert.doesNotMatch(JSON.stringify(events), /private-|mock-key|private-session-id/)
-  assert.doesNotMatch(JSON.stringify(msg), /Chrome|prompt|device|2001:db8/)
+  assert.doesNotMatch(JSON.stringify(msg), /Chrome|prompt|device|2001:db8|Hangzhou|city|region/)
 })
 
 test('concurrent updates preserve events, expire old entries, cap the log and isolate owners', async () => {

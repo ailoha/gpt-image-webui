@@ -8,7 +8,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react'
-import { tr, language } from './i18n'
+import { tr, language, type Language } from './i18n'
 import { LanguagePicker, useLanguage } from './LanguagePicker'
 import './analytics.css'
 
@@ -30,6 +30,8 @@ type Activity = {
   session?: string
   device: string
   country?: string
+  region?: string
+  city?: string
   network?: string
   state?: 'ok' | 'failed' | 'unknown'
   model?: string
@@ -40,7 +42,8 @@ type Activity = {
   cost?: number
 }
 type Row = Activity & { calls?: number; count?: number }
-type Report = { events: Activity[]; current: string; days: number; limit: number }
+type Places = Record<string, Partial<Record<Language, string>>>
+type Report = { events: Activity[]; places?: Places; current: string; days: number; limit: number }
 const number = (n: number) => n.toLocaleString(language())
 const money = (n: number) =>
   n.toLocaleString(language(), { style: 'currency', currency: 'USD', maximumFractionDigits: 4 })
@@ -57,15 +60,52 @@ const date = (e: Activity) =>
     hour12: false,
   })
 
-function List({ rows, initial, current }: { rows: Row[]; initial: number; current?: string }) {
+// Keep one place name when a municipality is reported at two levels.
+// Compare the original English name too when the UI is in another language.
+function locationLabel(places: Places, locale: Language) {
+  const countries = new Intl.DisplayNames([locale], { type: 'region' })
+  const english = new Intl.DisplayNames(['en'], { type: 'region', style: 'short' })
+  const fold = (s: string) =>
+    s
+      .normalize('NFD')
+      .toLowerCase()
+      .replace(/\p{M}/gu, '')
+      .replace(/(市| shi)$/, '')
+  return (e: Activity) => {
+    const country = e.country && countries.of(e.country)
+    const key = e.country + '-' + e.region
+    const labels = places[key]
+    const region = labels?.[locale] || labels?.en
+    const city = places[key + '/' + e.city]?.[locale] || e.city
+    const levels = [country, region]
+    if (city) {
+      const value = fold(city)
+      const names = [country, e.country && english.of(e.country), ...Object.values(labels ?? {})]
+      if (!names.some((name) => name && fold(name) === value)) levels.push(city)
+    }
+    return [...new Set(levels.filter(Boolean))].join(' · ')
+  }
+}
+
+function List({
+  rows,
+  initial,
+  places = {},
+  current,
+}: {
+  rows: Row[]
+  initial: number
+  places?: Places
+  current?: string
+}) {
   const [max, more] = useState(initial)
   if (!rows.length) return <p className="an-empty">{tr('这段时间内暂无记录。')}</p>
-  const regions = new Intl.DisplayNames([language()], { type: 'region' })
+  const locate = locationLabel(places, language())
   return (
     <>
       <ul>
         {rows.slice(0, max).map((e, i) => {
-          const region = e.country && regions.of(e.country)
+          const location = locate(e)
           const details = [
             e.model?.replace('gpt-image-2.6-', ''),
             e.size && e.size !== 'auto' && e.size,
@@ -95,7 +135,7 @@ function List({ rows, initial, current }: { rows: Row[]; initial: number; curren
               <div>
                 {current ? method(e) : [method(e), device(e)].join(' · ')}
                 <small className="an-location">
-                  {region}
+                  {location && <bdi className="an-place">{location}</bdi>}
                   {e.network && (
                     <bdi className="an-address" dir="ltr">
                       {e.network.split(':').map((part, index) => (
@@ -214,7 +254,7 @@ function Summary({ report }: { report: Report }) {
           </h2>
           <small>{tr('按登录会话分组，同一设备可出现多次。')}</small>
         </div>
-        <List key={days} rows={recent} initial={5} current={report.current} />
+        <List key={days} rows={recent} places={report.places} initial={5} current={report.current} />
       </section>
       <section className="an-panel">
         <div className="an-heading">
@@ -231,7 +271,7 @@ function Summary({ report }: { report: Report }) {
             ))}
           </div>
         </div>
-        <List key={days + '-' + filter} rows={shown} initial={15} />
+        <List key={days + '-' + filter} rows={shown} places={report.places} initial={15} />
       </section>
       <p className="an-note">
         {tr('按本地时间显示近 {0} 天内最新的 {1} 条记录。', report.days, number(report.limit))}

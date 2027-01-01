@@ -129,8 +129,17 @@
 }
 .analytics li .an-location:not(:empty) {
   display: flex;
-  flex-wrap: wrap;
-  column-gap: 0.5em;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.an-place,
+.an-address {
+  max-width: 100%;
+}
+.an-place {
+  word-break: keep-all;
+  text-wrap: pretty;
 }
 .an-address {
   min-width: 0;
@@ -193,14 +202,14 @@
   }
   .analytics li,
   .analytics li.an-session {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
     gap: 5px 10px;
   }
   .analytics li > div:nth-child(2) {
     text-align: end;
   }
-  .analytics li .an-location {
-    justify-content: end;
+  .analytics li .an-location:not(:empty) {
+    align-items: flex-end;
   }
   .analytics li .an-details {
     grid-column: 1/-1;

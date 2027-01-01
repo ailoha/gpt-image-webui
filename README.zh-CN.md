@@ -111,8 +111,9 @@ PNG、JPEG 和 GIF 直接分享图片文件。为兼容相册，WebP 和经过�
 
 - 按本地时间查看今天、近 7 天或近 30 天。每次打开或刷新首页计一次访问，包括看到登录页。设备按登录会话分组，同一设备重新登录会单独列出。
 - AI 请求包含前后台生图、编辑、对话创作和提示词助手。流式预览、查询进度、重复投递同一任务和下载结果不会增加请求次数。图片数按上游返回的最终图片计。Token 只汇总已返回的用量，费用只估算图片模型部分。超时、存储故障或用量缺失可能造成统计不完整，实际账单以 [OpenAI Usage](https://platform.openai.com/usage) 为准。
-- 私有日志仅显示近 30 天内最新的 1,000 条记录，包含时间、登录方式与结果、会话标记、设备和浏览器类型、国家或地区、完整 IP 地址、操作、请求的模型与尺寸、结果及用量。统计不保存原始浏览器标识、登录凭据、提示词或图片。请提前告知使用者，并留意 [Blob 操作用量](https://vercel.com/docs/vercel-blob/usage-and-pricing)。
-- 新记录保存 [Vercel 提供](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for)的完整 IPv4 或 IPv6 地址。访客使用 VPN 或代理时，可能显示共享的出口地址。以 `*` 或 `/48` 结尾的旧记录只保存了网段，无法还原完整地址。
+- 私有日志仅显示近 30 天内最新的 1,000 条记录，包含时间、登录方式与结果、会话标记、设备和浏览器类型、完整 IP 地址、IP 对应的大致国家或地区、省州和城市、操作、请求的模型与尺寸、结果及用量。统计不保存原始浏览器标识、登录凭据、提示词或图片。请提前告知使用者，并留意 [Blob 操作用量](https://vercel.com/docs/vercel-blob/usage-and-pricing)。
+- 「最近登录的设备」和「活动记录」按 [Vercel 的 IP 定位信息](https://vercel.com/docs/headers/request-headers#x-vercel-ip-country-region)显示国家或地区、省州和城市，只展示可用的层级。使用 VPN、中继或移动网络时，可能显示网络出口所在地。应用通过[本地地名表](server/places/README.md)转换名称，不向外部服务查询访客 IP，也不请求设备定位。旧记录保留当时的精度。
+- 新记录保存 [Vercel 提供](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for)的完整 IPv4 或 IPv6 地址。以 `*` 或 `/48` 结尾的旧记录只保存了网段，无法还原完整地址。
 - 移除开关并重新部署即可停止记录。读取时过滤过期记录，写入时清理。停用后的日志从最后一次写入算起设有 [30 天自动到期](https://vercel.com/docs/vercel-blob/using-blob-sdk)，实际删除可能稍晚。原有「用量与预算」只统计本机，清空本机记录不会影响全站统计。
 
 ## 请求与隐私
