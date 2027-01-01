@@ -103,6 +103,9 @@ async function exercise(width) {
         .map((el) => [el.className, el.scrollWidth, el.clientWidth]),
     )
     assert.deepEqual(clipped, [])
+    const footer = await page.locator('main.analytics > p.an-note').innerText()
+    assert.match(footer, /30/)
+    assert.doesNotMatch(footer, /\*|\/48/)
   }
   const shot = async (name) => {
     if (process.env.WEBUI_SHOTS)
@@ -139,7 +142,6 @@ async function exercise(width) {
     }
     const addresses = await records.locator('.an-address').allTextContents()
     assert(addresses.includes('203.0.113.*') && addresses.includes('2001:db8:fbaf::/48'))
-    assert.equal(await page.getByText(/Older entries ending in/).count(), 1)
     assert.deepEqual((await page.locator('.an-stats strong').allTextContents()).slice(0, 4), [
       '12',
       '24',

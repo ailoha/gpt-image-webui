@@ -1096,6 +1096,5 @@
   "正在读取统计…": "Loading site activity…",
   "暂时无法读取统计，请刷新重试。": "Couldn’t load activity. Refresh to try again.",
   "本站记录访问时间、设备类型、粗略地区、完整 IP 地址和 AI 用量。": "This site logs visit times, device types, approximate regions, full IP addresses and AI usage.",
-  "请求失败 {0} 次，结果未知 {1} 次。": "Failed requests {0} · Unconfirmed {1}.",
-  "带 * 或 /48 的旧记录只保存了网段，无法还原完整 IP。": "Older entries ending in * or /48 stored only a subnet. The full IP address cannot be recovered."
+  "请求失败 {0} 次，结果未知 {1} 次。": "Failed requests {0} · Unconfirmed {1}."
 }

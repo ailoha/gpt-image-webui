@@ -236,9 +236,6 @@ function Summary({ report }: { report: Report }) {
       <p className="an-note">
         {tr('按本地时间显示近 {0} 天内最新的 {1} 条记录。', report.days, number(report.limit))}
         {report.events.length === report.limit && tr('已达记录上限，较早的数据可能不完整。')}
-        {events.some((e) => e.network?.endsWith('.*') || e.network?.endsWith('/48')) && (
-          <> {tr('带 * 或 /48 的旧记录只保存了网段，无法还原完整 IP。')}</>
-        )}
       </p>
     </>
   )
