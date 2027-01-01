@@ -83,7 +83,7 @@ export default function Prompts({
   auto,
   toggle,
   pro,
-  demo = false,
+  ready,
   limitsEnabled,
   publicSite,
   blocked,
@@ -97,7 +97,7 @@ export default function Prompts({
   auto: boolean
   toggle: (b: boolean) => void
   pro: boolean
-  demo?: boolean
+  ready: boolean
   limitsEnabled: boolean
   publicSite: boolean
   blocked: string
@@ -133,7 +133,7 @@ export default function Prompts({
     include(!!v.settings)
   }
   async function optimize() {
-    if (demo) return
+    if (!ready) return
     if (!model) return warn(tr('请选择主模型。'))
     if (mode === '看图反推' && !draft.images.length) return warn(tr('请先在创作台添加本地参考图。'))
     if (!text.trim() && mode !== '看图反推') return warn(tr('请先输入提示词。'))
@@ -178,7 +178,7 @@ export default function Prompts({
     <Modal title={tr('提示词工作室')} wide onClose={close}>
       <div className="wk-stack">
         <div className="wk-tabs">
-          {(pro ? ['模板', '结构化', ...(demo ? [] : ['AI 助手']), '草稿'] : ['模板', '草稿']).map((t) => (
+          {(pro ? ['模板', '结构化', 'AI 助手', '草稿'] : ['模板', '草稿']).map((t) => (
             <button
               key={t}
               aria-pressed={tab === t}
@@ -324,18 +324,24 @@ export default function Prompts({
                   options={Object.keys(instructions).map((k) => [k as typeof mode, tr(k)])}
                 />
                 <p className="muted">
-                  {tr('使用 Responses API 单独计费。')}
-                  {mode === '看图反推'
-                    ? tr('将发送提示词与 ') + draft.images.length + tr(' 张本地参考图。')
-                    : tr('仅发送提示词和画面设置。')}
-                  {tr('返回后可先修改再使用。')}
+                  {!ready ? (
+                    tr('站点尚未配置服务端密钥')
+                  ) : (
+                    <>
+                      {tr('使用 Responses API 单独计费。')}
+                      {mode === '看图反推'
+                        ? tr('将发送提示词与 ') + draft.images.length + tr(' 张本地参考图。')
+                        : tr('仅发送提示词和画面设置。')}
+                      {tr('返回后可先修改再使用。')}
+                    </>
+                  )}
                 </p>
                 {busy ? (
                   <button className="secondary" onClick={() => request.current?.abort()}>
                     {tr('停止等待')}
                   </button>
                 ) : (
-                  <button className="primary" onClick={optimize}>
+                  <button className="primary" disabled={!ready} onClick={optimize}>
                     {tr('调用 AI 助手')}
                   </button>
                 )}

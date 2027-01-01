@@ -1,10 +1,10 @@
 import { tr } from './i18n.ts'
-export function png(canvas: HTMLCanvasElement, type = 'image/png', quality = 0.97) {
+export function png(canvas: HTMLCanvasElement, type = 'image/png') {
   return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob(
       (file) => (file ? resolve(file) : reject(new Error(tr('浏览器无法导出图片，请缩小尺寸。')))),
       type,
-      quality,
+      0.97,
     ),
   )
 }

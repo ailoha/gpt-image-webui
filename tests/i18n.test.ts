@@ -28,13 +28,11 @@ test('English is the first-visit default and each language has all UI messages a
       )
     }
   }
-  for (const dir of ['src', 'demo']) {
-    for (const file of readdirSync(dir).filter((f) => /\.tsx?$/.test(f))) {
-      const code = readFileSync(dir + '/' + file, 'utf8')
-      for (const [, key] of code.matchAll(/\btr\(\s*['"]([^'"\n]+)['"]/gu)) {
-        if (!/\p{Script=Han}/u.test(key)) continue
-        assert(Object.hasOwn(source, key.replaceAll('\\n', '\n')), file + ' missing ' + key)
-      }
+  for (const file of readdirSync('src').filter((f) => /\.tsx?$/.test(f))) {
+    const code = readFileSync('src/' + file, 'utf8')
+    for (const [, key] of code.matchAll(/\btr\(\s*['"]([^'"\n]+)['"]/gu)) {
+      if (!/\p{Script=Han}/u.test(key)) continue
+      assert(Object.hasOwn(source, key.replaceAll('\\n', '\n')), file + ' missing ' + key)
     }
   }
 })

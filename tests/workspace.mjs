@@ -336,6 +336,23 @@ async function run(width) {
       ),
       0,
     )
+    // A missing server key should disable submission without blocking local tools.
+    await page.route('**/api/auth', (route) =>
+      route.fulfill({
+        json: { configured: true, authenticated: true, method: 'public', ready: false, scope: 'test' },
+      }),
+    )
+    await page.reload()
+    await page.locator('#prompt').fill('draft')
+    await page.locator('#prompt').press('Control+Enter')
+    assert(await page.locator('.generate').isDisabled())
+    await click('高级模式')
+    assert(await b('批量创作').isDisabled())
+    assert(await b(/^任务队列/).isDisabled())
+    await click('提示词工具')
+    await click('AI 助手', dialog)
+    assert(await b('调用 AI 助手', dialog).isDisabled())
+    await fit('missing key')
     assert.deepEqual(errors, [])
     console.log(
       width,

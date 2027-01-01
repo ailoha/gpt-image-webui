@@ -432,6 +432,19 @@ test('Responses is limited to the configured main models and a single image tool
   }
 })
 
+test('public access without a key opens the workspace but rejects API calls before forwarding', async () => {
+  const cfg = { ALLOW_PUBLIC_ACCESS: 'true' }
+  const account = await (await auth(get(), cfg, noExternal)).json()
+  assert.equal(account.method, 'public')
+  assert.equal(account.authenticated, true)
+  assert.equal(account.ready, false)
+  for (const op of ['generate', 'edit', 'chat', 'models', 'upload', 'release']) {
+    const res = await studio(request(op, image), cfg, noExternal)
+    assert.equal(res.status, 503)
+    assert.equal((await res.json()).error.code, 'not_configured')
+  }
+})
+
 test('public access requires explicit opt-in and limits cost, storage, tools, remote IDs and model enumeration', async () => {
   const cfg = { OPENAI_API_KEY: env.OPENAI_API_KEY, ALLOW_PUBLIC_ACCESS: 'true' }
   const account = await (await auth(get(), cfg, noExternal)).json()

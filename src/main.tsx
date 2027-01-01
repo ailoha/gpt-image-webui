@@ -1,7 +1,6 @@
-import { LanguagePicker } from './LanguagePicker'
 import { SaveActions } from './PhotoSave'
 import { tr } from './i18n.ts'
-import { useEffect, useRef, useState, type ReactEventHandler, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactEventHandler } from 'react'
 import {
   ArrowUpLeft,
   Check,
@@ -144,31 +143,13 @@ function settingsFor() {
   result.store = false
   return result
 }
-type DemoProps = {
-  banner: ReactNode
-  previewSample: (sample: (typeof samples)[number], settings: Settings) => Promise<Artwork>
+function constrain(settings: Settings, publicSite: boolean): Settings {
+  if (!publicSite) return settings
+  return { ...settings, n: 1, store: false, moderation: 'auto', svg_model: '', svg_effort: '' }
 }
-export default function App(session: SessionProps | DemoProps) {
-  const demo = 'previewSample' in session
-  const account = demo ? undefined : session.account
-  const open = demo || account?.method === 'public'
-  function constrain(settings: Settings): Settings {
-    if (!open) return settings
-    const safe: Settings = {
-      ...settings,
-      n: 1,
-      store: false,
-      moderation: 'auto',
-      svg_model: '',
-      svg_effort: '',
-    }
-    if (!demo) return safe
-    const output_format =
-      safe.output_format === 'gif' || safe.output_format === 'svg' ? 'png' : safe.output_format
-    return { ...safe, output_format, stream: false, partial_images: 0, safety_identifier: '' }
-  }
-  const previewLock = useRef(false)
-  const [previewing, setPreviewing] = useState(false)
+export default function App(session: SessionProps) {
+  const { account } = session
+  const open = account.method === 'public'
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [legacy, setLegacy] = useState(() => {
     try {
@@ -190,7 +171,7 @@ export default function App(session: SessionProps | DemoProps) {
   const [library, setLibrary] = useState(false)
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
   const [pro, setPro] = useState(() => {
-    const s = constrain(settingsFor())
+    const s = constrain(settingsFor(), open)
     return (
       parseLocal('advanced', false) || s.moderation === 'low' || !!s.svg_effort || !!s.safety_identifier
     )
@@ -199,7 +180,7 @@ export default function App(session: SessionProps | DemoProps) {
   const [auto, setAuto] = useState(() => parseLocal('autosave', false))
   const [draft, setDraft] = useState<Draft>(() => ({
     prompt: auto ? parseLocal('draft', '') : '',
-    settings: constrain(settingsFor()),
+    settings: constrain(settingsFor(), open),
     images: [],
   }))
   const [sample, setSample] = useState(0)
@@ -229,13 +210,14 @@ export default function App(session: SessionProps | DemoProps) {
   const art = samples[sample]
   const [useBackground, setBackground] = useState(() => parseLocal('background', true))
   const [awake, setAwake] = useState(() => parseLocal('awake', false))
-  const background = !!account?.background && useBackground
+  const canRunInBackground = account.ready && !!account.background
+  const background = canRunInBackground && useBackground
   const q = useJobs(
-    account?.scope ?? '',
+    account.ready ? account.scope : '',
     complete,
     notify,
     open,
-    !!account?.background,
+    canRunInBackground,
     background,
     keep,
     refreshGallery,
@@ -314,11 +296,9 @@ export default function App(session: SessionProps | DemoProps) {
     if (allPending.length) return notify(tr('请先停止或移除队列中的任务'))
     if (
       !confirm(
-        demo
-          ? tr('清除这个浏览器中的所有演示作品、模板和偏好？此操作无法撤销。')
-          : tr(
-              '将删除此浏览器的偏好、旧版密钥、模板、预算、历史及全部作品，包括加密作品。此操作无法撤销，请先备份。确定清除？',
-            ),
+        tr(
+          '将删除此浏览器的偏好、旧版密钥、模板、预算、历史及全部作品，包括加密作品。此操作无法撤销，请先备份。确定清除？',
+        ),
       )
     )
       return
@@ -336,7 +316,7 @@ export default function App(session: SessionProps | DemoProps) {
   function change(delta: Partial<Draft>) {
     setDraft((prev) => {
       const next = { ...prev, ...delta }
-      if (delta.settings) next.settings = constrain(delta.settings)
+      if (delta.settings) next.settings = constrain(delta.settings, open)
       if (delta.images || delta.references) {
         const before = (prev.references ?? prev.images)[0],
           after = (next.references ?? next.images)[0]
@@ -457,12 +437,12 @@ export default function App(session: SessionProps | DemoProps) {
   }
   async function beginEdit(a: Artwork, kind: '复用' | '普通' | '本地' | '云端') {
     if (kind === '本地' || kind === '云端') {
-      if (a.originProject !== account?.scope) return alert(tr('站点项目与生成作品时不同，请使用普通编辑。'))
+      if (a.originProject !== account.scope) return alert(tr('站点项目与生成作品时不同，请使用普通编辑。'))
     }
     show(undefined)
     setSource(undefined)
     setChat(false)
-    const settings = constrain({ ...defaults, ...a.settings, store: false })
+    const settings = constrain({ ...defaults, ...a.settings, store: false }, open)
     const file = new File([a.blob], a.id + '.' + a.settings.output_format, { type: a.blob.type })
     parent(kind === '复用' ? undefined : a.id)
     if (settings.moderation === 'low' || settings.safety_identifier || settings.svg_effort) setPro(true)
@@ -585,21 +565,9 @@ export default function App(session: SessionProps | DemoProps) {
         strictMask: false,
       }))
     }
-    await saveResults(results, version, ticket, failed === response.failed)
-    if (failed || results.length < expected)
-      notify(
-        tr('本批保留 ') +
-          results.length +
-          tr(' 张，另有 ') +
-          Math.max(failed, expected - results.length) +
-          tr(' 张未返回或无法读取。'),
-      )
-    return results.map((a) => a.id)
-  }
-  async function saveResults(results: Artwork[], version: number, ticket?: Ticket, complete = true) {
     if (keep && savePreference.current) {
       try {
-        const completeTicket = complete ? ticket : undefined
+        const completeTicket = failed === response.failed ? ticket : undefined
         const thumbs = await saveGallery(results, false, completeTicket)
         if (completeTicket) {
           void acknowledge(completeTicket)
@@ -611,7 +579,7 @@ export default function App(session: SessionProps | DemoProps) {
       } catch {
         if (ticket) {
           // Another tab may already have committed these deterministic IDs.
-          const record = await readTicket(ticket.id).catch(() => undefined)
+          const record = await readTicket(job.id).catch(() => undefined)
           if (
             record?.saved ||
             (!record &&
@@ -619,7 +587,7 @@ export default function App(session: SessionProps | DemoProps) {
                 .then((rows) => results.every((r) => rows.some((a) => a.id === r.id)))
                 .catch(() => false)))
           )
-            return
+            return results.map((r) => r.id)
         }
         setUnsaved((prev) => [...prev, ...results.map((r) => r.id)])
         setStorageIssue(
@@ -632,28 +600,18 @@ export default function App(session: SessionProps | DemoProps) {
       setUnsaved((prev) => [...prev, ...results.map((r) => r.id)])
       if (ticket) notify(tr('本机保存已关闭。请及时下载，临时结果在提交 24 小时后到期。'))
     }
-  }
-  async function preview(render: DemoProps['previewSample']) {
-    if (previewLock.current) return
-    previewLock.current = true
-    setPreviewing(true)
-    const version = galleryEpoch.current
-    try {
-      const item = await render(art, draft.settings)
-      if (version !== galleryEpoch.current) return
-      setItems((prev) => [item, ...prev])
-      choose(item.id)
-      requestAnimationFrame(() => viewer.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
-      await saveResults([item], version)
-    } catch {
-      notify(tr('无法预览示例图，请缩小尺寸或重新加载页面。'))
-    } finally {
-      previewLock.current = false
-      setPreviewing(false)
-    }
+    if (failed || results.length < expected)
+      notify(
+        tr('本批保留 ') +
+          results.length +
+          tr(' 张，另有 ') +
+          Math.max(failed, expected - results.length) +
+          tr(' 张未返回或无法读取。'),
+      )
+    return results.map((a) => a.id)
   }
   async function submit(drafts: Draft[], series = false) {
-    if (!account?.ready) {
+    if (!account.ready) {
       notify(tr('请站点管理员完成后端密钥配置。'))
       return false
     }
@@ -694,7 +652,6 @@ export default function App(session: SessionProps | DemoProps) {
     return ok
   }
   function generateNow() {
-    if (demo) return void preview(session.previewSample)
     if (!draft.prompt.trim()) {
       notify(tr('请先输入提示词'))
       focusPrompt()
@@ -796,7 +753,6 @@ export default function App(session: SessionProps | DemoProps) {
       {current.batchCost !== undefined ? tr(' · 本批约 ') + dollars(current.batchCost) : ''}
     </span>
   )
-  const showJobTools = pro || allPending.length > 0 || q.paused || q.jobs.some((j) => j.resumable)
   const useButton = (
     <button className="use" onClick={() => useSample(sample)}>
       <ArrowUpLeft />
@@ -840,8 +796,8 @@ export default function App(session: SessionProps | DemoProps) {
             <button
               className="keyButton"
               onClick={() => setSettingsOpen(true)}
-              title={demo ? tr('设置') : tr('访问与设置')}
-              aria-label={demo ? tr('设置') : tr('访问与设置')}
+              title={tr('访问与设置')}
+              aria-label={tr('访问与设置')}
             >
               <Settings2 />
               <span>{tr('设置')}</span>
@@ -858,12 +814,12 @@ export default function App(session: SessionProps | DemoProps) {
           </div>
         </div>
       </header>
-      {demo
-        ? session.banner
-        : !account?.ready && (
-            <aside className="oldOrigin">{tr('站点尚未配置服务端密钥，暂时无法生成图片。')}</aside>
-          )}
-      {!demo && (previousSite || location.hostname === 'gpt-image-webui-ailoha.vercel.app') && (
+      {!account.ready && (
+        <aside className="oldOrigin" role="status">
+          {tr('本站未配置 OpenAI API 密钥。可浏览示例和调整参数，AI 功能暂不可用。')}
+        </aside>
+      )}
+      {(previousSite || location.hostname === 'gpt-image-webui-ailoha.vercel.app') && (
         <aside className="oldOrigin">
           {tr('旧网址的作品仅保留在本机。请在作品库中备份后前往')}
           <a href="https://gpt-image.ailoha.com" rel="noreferrer">
@@ -872,7 +828,7 @@ export default function App(session: SessionProps | DemoProps) {
           {tr('恢复。')}
         </aside>
       )}
-      {!demo && legacy && (
+      {legacy && (
         <aside className="oldOrigin">
           {tr('检测到旧版保存在此浏览器的密钥，新版不会读取或使用它。 ')}
           <button className="link" onClick={removeLegacy}>
@@ -889,7 +845,7 @@ export default function App(session: SessionProps | DemoProps) {
         </div>
       )}
       <main className="container">
-        {!demo && !library && showJobTools && (
+        {!library && (pro || allPending.length > 0 || q.paused || q.jobs.some((j) => j.resumable)) && (
           <div className="row between wrap wk-bar">
             {pro && (
               <div className="wk-tabs">
@@ -904,12 +860,12 @@ export default function App(session: SessionProps | DemoProps) {
             )}
             <div className="row wrap">
               {pro && !mode && (
-                <button className="link" onClick={() => show('series')}>
+                <button className="link" disabled={!account.ready} onClick={() => show('series')}>
                   <Layers />
                   {tr('批量创作')}
                 </button>
               )}
-              <button className="link" onClick={() => show('tasks')}>
+              <button className="link" disabled={!account.ready} onClick={() => show('tasks')}>
                 <ListChecks />
                 {tr('任务队列 ')}
                 {allPending.length || ''}
@@ -925,8 +881,6 @@ export default function App(session: SessionProps | DemoProps) {
 
         <div className="workspace" hidden={library}>
           <Composer
-            demo={demo}
-            previewing={previewing}
             publicSite={open}
             background={background}
             busy={!!chatPending}
@@ -1013,7 +967,7 @@ export default function App(session: SessionProps | DemoProps) {
             inspiration={() =>
               useSample((sample + 1 + Math.floor(Math.random() * (samples.length - 1))) % samples.length)
             }
-            run={generateNow}
+            run={account.ready ? generateNow : undefined}
             stop={() => {
               const job = allPending.find((j) => j.conversation)
               if (job) q.stop(job.id)
@@ -1025,7 +979,7 @@ export default function App(session: SessionProps | DemoProps) {
                 {busy || current ? (
                   <>
                     <Images />
-                    {demo ? tr('示例预览') : tr('生成结果')}
+                    {tr('生成结果')}
                   </>
                 ) : (
                   <>
@@ -1109,9 +1063,7 @@ export default function App(session: SessionProps | DemoProps) {
                     <Picture
                       key={current?.id || art.url}
                       src={current?.blob || art.url}
-                      alt={
-                        current ? (demo ? current.title || tr('示例预览') : tr('生成的图像')) : art.title
-                      }
+                      alt={current ? tr('生成的图像') : art.title}
                       onLoad={readDimensions}
                     />
                     <span className="expandIcon">
@@ -1210,7 +1162,7 @@ export default function App(session: SessionProps | DemoProps) {
         )}
         {panel === 'prompts' && (
           <Prompts
-            demo={demo}
+            ready={account.ready}
             publicSite={open}
             draft={draft}
             apply={(prompt, s) => {
@@ -1319,38 +1271,24 @@ export default function App(session: SessionProps | DemoProps) {
           </div>
         </Modal>
       )}
-      {settingsOpen &&
-        (demo ? (
-          <Modal title={tr('设置')} onClose={() => setSettingsOpen(false)}>
-            <div className="wk-stack">
-              <div className="row between">
-                <span>{tr('界面语言')}</span>
-                <LanguagePicker />
-              </div>
-              <p className="muted">{tr('演示作品和偏好只保存在此浏览器中。')}</p>
-              <button className="link danger" onClick={clearAll}>
-                {tr('清除本站所有本地数据')}
-              </button>
-            </div>
-          </Modal>
-        ) : (
-          <AccountSettings
-            {...session}
-            background={background}
-            awake={awake}
-            setBackground={(v) => {
-              setBackground(v)
-              writeLocal('background', v)
-            }}
-            setAwake={(v) => {
-              setAwake(v)
-              writeLocal('awake', v)
-            }}
-            pending={!!allPending.length}
-            clearAll={clearAll}
-            close={() => setSettingsOpen(false)}
-          />
-        ))}
+      {settingsOpen && (
+        <AccountSettings
+          {...session}
+          background={background}
+          awake={awake}
+          setBackground={(v) => {
+            setBackground(v)
+            writeLocal('background', v)
+          }}
+          setAwake={(v) => {
+            setAwake(v)
+            writeLocal('awake', v)
+          }}
+          pending={!!allPending.length}
+          clearAll={clearAll}
+          close={() => setSettingsOpen(false)}
+        />
+      )}
       {notice && (
         <div role="status" className="toast" onClick={() => setNotice('')}>
           <Check />

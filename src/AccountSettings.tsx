@@ -58,7 +58,7 @@ export default function AccountSettings({
           <span>{tr('界面语言')}</span>
           <LanguagePicker />
         </div>
-        {account.background && (
+        {account.ready && account.background && (
           <div>
             <label className="row">
               <input
@@ -77,7 +77,7 @@ export default function AccountSettings({
             </small>
           </div>
         )}
-        {navigator.wakeLock && (
+        {account.ready && navigator.wakeLock && (
           <label className="row">
             <input type="checkbox" checked={awake} onChange={(e) => setAwake(e.target.checked)} />
             {tr('生成时保持屏幕常亮')}
@@ -91,10 +91,12 @@ export default function AccountSettings({
               : account.method === 'github'
                 ? tr('已通过 GitHub 授权')
                 : tr('已通过密码登录')}
-            {tr('。由本站后端使用站点项目的额度，请求和图片经服务器发送至 OpenAI。')}
+            {account.ready
+              ? tr('。由本站后端使用站点项目的额度，请求和图片经服务器发送至 OpenAI。')
+              : tr('。如需启用 AI 功能，请站点管理员配置 OPENAI_API_KEY 并重新部署。')}
           </p>
         </div>
-        {open && (
+        {open && account.ready && (
           <small className="muted">
             {tr('公开站点限单张、标准审核及本地图片，不支持存储续编或自选 SVG 模型。')}
           </small>

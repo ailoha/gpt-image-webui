@@ -4,9 +4,9 @@
 
 一个可以自己部署的 GPT Image 2.6 生图工作台。支持 4K 出图、参考图编辑、局部重绘和本机加密作品库。使用自己的 OpenAI 项目，在 Vercel 上运行，无需另外开通数据库或认证服务。
 
-[在线体验演示站](https://gpt-image-demo.ailoha.com) · [部署到 Vercel](#部署到-vercel) · [本地运行](#本地运行)
+[在线体验工作台](https://gpt-image-demo.ailoha.com) · [部署到 Vercel](#部署到-vercel) · [本地运行](#本地运行)
 
-**演示站无需登录，也无需 API 密钥。** 选一张示例图，调整尺寸和格式，点击「预览示例图」。浏览器会在本机裁剪和缩放示例图。提示词和参考图不会上传，也不会改变示例图内容。可以体验作品库、下载和手机保存到相册，整个过程不消耗 OpenAI 额度。
+演示站使用同一套应用，无需登录。可以浏览示例、试用提示词工具和调整参数。站点未配置 API 密钥，生图、编辑、对话和 AI 助手均已禁用。
 
 ![中文工作台、分辨率选项和灵感画廊](docs/studio-zh-CN.jpg)
 
@@ -26,7 +26,9 @@
 <details>
 <summary>免登录部署，允许所有访客使用</summary>
 
-**任何能打开此站点的人都可以消耗你的 OpenAI 额度。** 建议使用独立项目，监控账单并设置平台级限流。浏览器预算和单个函数实例的频率限制都无法保证全站总支出上限。
+如果只供浏览，将仓库导入独立的 Vercel 项目，保留仓库根目录作为构建目录。在 Production 只设置 `ALLOW_PUBLIC_ACCESS=true`，重新部署即可。不要设置 `OPENAI_API_KEY`、`ACCESS_PASSWORD` 或 GitHub 登录凭据。不要用占位密钥，认证失败前提示词和图片仍可能发往 OpenAI。
+
+**下方按钮用于开放生图。配置有效密钥后，任何能打开站点的人都可以消耗你的 OpenAI 额度。** 建议使用独立项目，监控账单并设置平台级限流。浏览器预算和单个函数实例的频率限制都无法保证全站总支出上限。
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ALLOW_PUBLIC_ACCESS&envDescription=%E5%85%AC%E5%BC%80%E9%83%A8%E7%BD%B2%E4%BC%9A%E6%B6%88%E8%80%97%E4%BD%A0%E7%9A%84%E9%A2%9D%E5%BA%A6%E3%80%82%E5%A1%AB%E5%85%A5%20OpenAI%20%E9%A1%B9%E7%9B%AE%E5%AF%86%E9%92%A5%EF%BC%8C%E5%B9%B6%E5%B0%86%20ALLOW_PUBLIC_ACCESS%20%E8%AE%BE%E4%B8%BA%20true%E3%80%82&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.zh-CN.md%23%E7%8E%AF%E5%A2%83%E5%8F%98%E9%87%8F)
 
@@ -76,7 +78,7 @@ PNG、JPEG 和 GIF 直接分享图片文件。为兼容相册，WebP 和经过�
 
 | 变量 | 用途 |
 | --- | --- |
-| `OPENAI_API_KEY` | 生成图片必填，仅由服务端使用。 |
+| `OPENAI_API_KEY` | 仅供服务端使用。只供浏览时留空，生图、编辑、对话和 AI 助手需要有效密钥。 |
 | `ACCESS_PASSWORD` | 设置网站访问密码。使用独立随机密码，不可与 API Key 相同。 |
 | `ALLOW_PUBLIC_ACCESS` | 仅当值为 `true` 且未配置密码和 GitHub 凭据时允许公开访问。缺少访问配置或配置冲突时会关闭访问。 |
 | `SITE_ORIGIN` | GitHub 认证的正式 HTTPS 域名，例如 `https://studio.example.com`。 |
@@ -119,14 +121,6 @@ PNG、JPEG 和 GIF 直接分享图片文件。为兼容相册，WebP 和经过�
 - 偏好、草稿、用量记录保存在本浏览器。作品库加密覆盖本机作品和手动暂存的任务，不覆盖导出的文件、草稿或偏好。旧版浏览器密钥不会被读取或迁移，可在原域名点「移除旧密钥」。
 - 停止等待后，上游仍可能完成请求并计费。重试前请检查账单。托管平台和 API 的限制因项目而异，请按需限制访问、减少收集个人信息。
 
-## 部署静态演示站
-
-将同一个仓库导入为单独的 Vercel 项目。把 **Root Directory** 设为 `demo`，框架选 **Other**，允许构建使用根目录以外的源文件。环境变量全部留空。演示站复用正式版的界面和示例图，不部署登录、生图接口或后台任务。
-
-正式版设置 `ALLOW_PUBLIC_ACCESS=true` 并且不配置密码和 GitHub 登录，就能直接进入工作台。API 密钥留空时无法生图。填入占位值可能让服务器把提示词和图片发给 OpenAI，随后才因认证失败报错。填入有效密钥时，访客生图会消耗站长的 API 额度。
-
-本机使用 Node.js 24，在仓库根目录依次执行 `npm ci`、`npm run build:demo` 和 `npm run preview:demo`。构建完成后可运行 `npm run test:demo`，使用 Chrome 检查静态演示站。
-
 ## 本地运行
 
 需要 Node.js 24 和 npm。将示例配置复制为 `.env.local`，填入自己的项目密钥和独立访问密码。
@@ -147,4 +141,4 @@ npm run build
 npm run preview
 ```
 
-`npm run check` 会运行单元测试、正式版和演示版构建以及 Chrome 浏览器测试。浏览器测试需要安装 Chrome，上游 API 均使用模拟响应，无需真实密钥。Vercel 部署时执行单元测试和构建。更多操作见 [API 指南](docs/api.md)和[普通与高级模式指南](docs/workflows.md)。
+`npm run check` 会运行单元测试、生产构建和 Chrome 浏览器测试。浏览器测试需要安装 Chrome，上游 API 均使用模拟响应，无需真实密钥。Vercel 部署时执行单元测试和构建。更多操作见 [API 指南](docs/api.md)和[普通与高级模式指南](docs/workflows.md)。

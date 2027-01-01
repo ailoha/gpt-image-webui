@@ -4,9 +4,9 @@
 
 A self-hosted studio for GPT Image 2.6. Generate 4K images, edit with references and masks, and keep an encrypted gallery in your browser. Run it on Vercel with your own OpenAI project. No database or separate auth service required.
 
-[Try the live demo](https://gpt-image-demo.ailoha.com) · [Deploy your own](#deploy-on-vercel) · [Local development](#local-development)
+[Try the live studio](https://gpt-image-demo.ailoha.com) · [Deploy your own](#deploy-on-vercel) · [Local development](#local-development)
 
-**No sign-in or API key needed for the demo.** Pick a sample, choose a size and format, then select **Preview sample**. Your browser crops and resizes the sample. Prompts and references stay on your device and do not change the image. You can try the gallery, downloads and mobile photo saving without spending OpenAI credits.
+The public example runs the same app without an API key. Browse the gallery, try prompt tools and adjust settings without signing in. Generation, editing, chat and the AI assistant are disabled.
 
 ![The studio in English with a prompt, resolution presets and the inspiration gallery](docs/studio-en.jpg)
 
@@ -26,7 +26,9 @@ Both buttons start with the lightweight version. [Enable background generation](
 <details>
 <summary>Deploy a public instance without sign-in</summary>
 
-**Anyone who can reach this deployment can spend your OpenAI credits.** Use a separate project, monitor costs and apply platform rate limits. The browser budget and the app’s per-instance limits cannot enforce a shared spending cap.
+For browsing only, import this repository into a separate Vercel project using the repository root. Set only `ALLOW_PUBLIC_ACCESS=true` in Production and redeploy. Leave `OPENAI_API_KEY`, `ACCESS_PASSWORD` and GitHub credentials unset. A placeholder key can cause prompts and images to be sent to OpenAI before authentication fails.
+
+**The public deploy button below enables generation with your key. Anyone who can reach the site can spend your OpenAI credits.** Use a separate project, monitor costs and apply platform rate limits. The browser budget and the app’s per-instance limits cannot enforce a shared spending cap.
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui&env=OPENAI_API_KEY,ALLOW_PUBLIC_ACCESS&envDescription=Enter%20a%20project%20API%20key%20and%20set%20ALLOW_PUBLIC_ACCESS%20to%20true.%20All%20visitors%20can%20spend%20your%20credits.&envLink=https%3A%2F%2Fgithub.com%2Failoha%2Fgpt-image-webui%2Fblob%2Fmain%2FREADME.md%23environment-variables)
 
@@ -76,7 +78,7 @@ Use **Vercel → Project → Settings → Environment Variables**. Use [Secret](
 
 | Variable | Purpose |
 | --- | --- |
-| `OPENAI_API_KEY` | Required for generation. Used only by the server. |
+| `OPENAI_API_KEY` | Server only. Leave unset for browsing. Required for image generation, editing, chat and the AI assistant. |
 | `ACCESS_PASSWORD` | Enables password sign-in. Use a random password, distinct from the API key. |
 | `ALLOW_PUBLIC_ACCESS` | Public access requires exactly `true` and no password or GitHub credentials. An absent or conflicting access configuration locks the site. |
 | `SITE_ORIGIN` | For GitHub sign-in, the canonical HTTPS origin, e.g. `https://studio.example.com`. |
@@ -119,14 +121,6 @@ The browser calls the same origin. Vercel Functions authenticate each request, c
 - Drafts, usage and preferences are local. The gallery passphrase protects saved gallery data and parked jobs. It does not encrypt exports, drafts or browser settings. The old version’s browser keys are never imported. Use **Remove old key** on the original domain if needed.
 - Stopping a job cannot guarantee cancellation upstream. Verify charges before retrying. Hosting limits and API availability vary. Restrict deployment access and collection of personal data to your needs.
 
-## Host a static demo
-
-Import this repository as a separate Vercel project. Choose `demo` as the **Root Directory**, select **Other** as the framework and include source files outside the root directory. Keep environment variables empty. The demo builds from the same UI and examples as the full studio. It has no API functions, login or background worker.
-
-On the full studio, `ALLOW_PUBLIC_ACCESS=true` with no password or GitHub credentials opens the workspace. Leaving the API key empty disables generation. A placeholder key can still cause the server to send prompts and images to OpenAI before authentication fails. With a valid key, visitors spend the owner's credits.
-
-To try it locally with Node.js 24, run `npm ci`, `npm run build:demo` and `npm run preview:demo` from the repository root. Run `npm run test:demo` after building to check the static site in Chrome.
-
 ## Local development
 
 Use Node.js 24 and npm. Copy the example configuration and fill in your own key and password in `.env.local`.
@@ -147,4 +141,4 @@ npm run build
 npm run preview
 ```
 
-`npm run check` runs the unit tests, both builds and Chrome browser suites with simulated providers. It requires Chrome but no API key. Vercel runs the unit tests and build. See the [API guide](docs/api.md) and [workflow guide](docs/workflows.md) in Chinese for parameter examples and editing workflows.
+`npm run check` runs the unit tests, production build and Chrome browser suites with simulated providers. It requires Chrome but no API key. Vercel runs the unit tests and build. See the [API guide](docs/api.md) and [workflow guide](docs/workflows.md) in Chinese for parameter examples and editing workflows.
