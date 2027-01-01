@@ -147,6 +147,40 @@ test('simultaneous submissions, forged callbacks and parallel redeliveries spend
   assert.equal(calls, 1)
   assert.equal(await c.state(), 'saved')
 })
+
+test('compressed task metadata remains claimable once, including after duplicate delivery and acknowledgement', async () => {
+  const c = client()
+  const read = c.store.read
+  // Private Blob downloads may get W/ ETags. They can be read, but a
+  // conditional update with one of these versions always fails.
+  c.store.read = async (path, options) => {
+    const row = await read(path)
+    if (!row) return null
+    if (path.endsWith('.result')) {
+      assert(!options?.forUpdate)
+      return row
+    }
+    return options?.forUpdate ? row : { ...row, etag: 'W/"compressed"' }
+  }
+  const request = { ...input, prompt: '层次清晰的山水画。'.repeat(260) }
+  assert.equal((await c.ask('generate', request)).status, 202)
+  let calls = 0
+  const invoke = async () => {
+    calls++
+    return success()
+  }
+  const run = () => consume(c.message(), env, c.store, invoke)
+  const attempts = await Promise.allSettled([run(), run()])
+  assert(attempts.some((a) => a.status === 'fulfilled'))
+  assert.equal(calls, 1)
+  assert.equal(await c.state(), 'done')
+  assert.equal((await c.ask('result')).status, 200)
+  assert.equal((await c.ask('ack')).status, 200)
+  assert.equal(await c.state(), 'saved')
+  await run()
+  assert.equal(calls, 1)
+})
+
 test('do not retry paid calls on timeouts, lost results, upstream errors or unknown claim outcomes', async () => {
   for (const mode of ['network', 'http', 'result', 'claim', 'final', 'moderated']) {
     const c = client()

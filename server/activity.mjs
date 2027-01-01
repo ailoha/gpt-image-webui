@@ -57,10 +57,10 @@ export async function history(cfg, store, options) {
 }
 
 // Only emit fixed labels. Provider messages can include private data.
-function issue(err) {
+export function storageIssue(err) {
   const message = [err?.name, err?.message].join(' ')
   if (/Precondition|ETag mismatch|already exists/i.test(message)) return 'version-conflict'
-  if (/missing version/i.test(message)) return 'missing-version'
+  if (/missing (version|claim)/i.test(message)) return 'missing-version'
   if (/denied|token|forbidden/i.test(message)) return 'access'
   if (/too many requests/i.test(message)) return 'rate-limit'
   if (/fetch failed|timeout|abort/i.test(message)) return 'network'
@@ -80,7 +80,7 @@ async function append(cfg, event, store) {
     } catch (err) {
       // A concurrent create/update may win. Never overwrite a newer log or
       // repeat a write whose acknowledgement was lost.
-      const reason = issue(err)
+      const reason = storageIssue(err)
       if (attempt >= 4 || reason !== 'version-conflict') {
         console.warn('Activity write failed [' + (etag ? 'update' : 'create') + ' ' + reason + ']')
         return
@@ -96,7 +96,7 @@ export function record(cfg, client, action, store, usage) {
   if (!cfg.analytics || !client) return
   const pending = Promise.resolve(usage)
     .then((fields) => append(cfg, { at: Date.now(), ...client, action, ...fields }, store))
-    .catch((err) => console.warn('Activity write failed [read ' + issue(err) + ']'))
+    .catch((err) => console.warn('Activity write failed [read ' + storageIssue(err) + ']'))
   if (store?.defer) store.defer(pending)
   else waitUntil(pending)
 }

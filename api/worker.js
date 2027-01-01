@@ -1,4 +1,5 @@
 import { handleCallback } from '@vercel/queue'
+import { storageIssue } from '../server/activity.mjs'
 import { consume } from '../server/jobs.mjs'
 import { jobStore } from '../server/job-store.mjs'
 
@@ -8,7 +9,12 @@ const callback = handleCallback(
   },
   {
     visibilityTimeoutSeconds: 330,
-    retry: (_, metadata) => ({ afterSeconds: Math.min(600, 5 * 2 ** Math.min(7, metadata.deliveryCount)) }),
+    retry(error, metadata) {
+      // The queue acknowledges a scheduled retry with HTTP 200. Report only a
+      // fixed category, never raw errors, messages, credentials or job IDs.
+      console.warn('Background job retry [' + storageIssue(error) + ']')
+      return { afterSeconds: Math.min(600, 5 * 2 ** Math.min(7, metadata.deliveryCount)) }
+    },
   },
 )
 

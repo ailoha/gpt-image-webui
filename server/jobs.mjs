@@ -31,7 +31,9 @@ async function schedule(store, cfg, key, expires) {
 }
 
 async function read(store, key) {
-  const data = await store.read(path(key))
+  // A claim, status repair, acknowledgement or expiry may update this exact
+  // version. A compressed download's weak ETag cannot be used with If-Match.
+  const data = await store.read(path(key), { forUpdate: true })
   if (!data) return
   if (!data.etag) throw Error('Missing version')
   return { value: await new Response(data.stream).json(), etag: data.etag }
