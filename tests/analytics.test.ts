@@ -443,7 +443,35 @@ test('analytics outages cannot block login, erase unreadable history or resubmit
     assert.equal((await result.json()).data[0].b64_json, 'intact')
     assert.equal(calls, 1)
     assert.equal((await report()).events.length, 0)
-    assert.deepEqual(warnings, ['Activity write failed', 'Activity write failed'])
+    assert.deepEqual(warnings, ['Activity write failed [read other]', 'Activity write failed [read other]'])
+  } finally {
+    console.warn = warn
+  }
+})
+
+test('storage failures identify the operation without disclosing visitor or provider data', async () => {
+  const { store, report } = fixture()
+  const warnings: string[] = []
+  const warn = console.warn
+  console.warn = (...args) => warnings.push(args.join(' '))
+  try {
+    const client = source(get('auth', '', { 'x-real-ip': '203.0.113.72' }), cfg)
+    const broken = {
+      ...store,
+      write: async () => {
+        throw Error('Access denied for private token and 203.0.113.72')
+      },
+    }
+    record(cfg, client, 'visit', broken)
+    assert.equal((await report()).events.length, 0)
+    record(cfg, client, 'visit', store)
+    assert.equal((await report()).events.length, 1)
+    record(cfg, client, 'visit', broken)
+    assert.equal((await report()).events.length, 1)
+    assert.deepEqual(warnings, [
+      'Activity write failed [create access]',
+      'Activity write failed [update access]',
+    ])
   } finally {
     console.warn = warn
   }

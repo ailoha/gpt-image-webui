@@ -56,6 +56,33 @@ export async function history(cfg, store) {
   return { events: rows.filter((e) => e.at >= since).slice(0, limit), etag: data.etag, days, limit }
 }
 
+// Never log a provider message, pathname, IP address or event payload.
+function warn(stage, err) {
+  const message = String(err?.message ?? '')
+  const reason =
+    [
+      [/Precondition|ETag mismatch/i, 'version-conflict'],
+      [/already exists/i, 'already-exists'],
+      [/missing version/i, 'missing-version'],
+      [/too many requests/i, 'rate-limit'],
+      [/denied|token|forbidden/i, 'access'],
+      [/ttl|expir/i, 'expiry'],
+      [/content type/i, 'content-type'],
+      [/ETag|if.match/i, 'invalid-version'],
+      [/overwrite/i, 'overwrite'],
+      [/abort|timeout/i, 'timeout'],
+      [/fetch failed/i, 'network'],
+    ].find(([pattern]) => pattern.test(message))?.[1] ??
+    message.match(/^Vercel Blob: Failed to fetch blob: ([45]\d\d)\b/)?.[1] ??
+    (err instanceof SyntaxError ? 'invalid-json' : err instanceof TypeError ? 'type' : 'other')
+  const kind = err?.constructor?.name
+  const sdk =
+    /^Blob[A-Z][a-zA-Z]{1,36}(Error|Limited|Available)$/.test(kind) || kind === 'BlobError'
+      ? ' ' + kind
+      : ''
+  console.warn('Activity write failed [' + stage + ' ' + reason + sdk + ']')
+}
+
 async function append(cfg, event, store) {
   // The lightweight deployment never loads the storage SDK for logging.
   store ??= (await import('./job-store.mjs')).jobStore
@@ -69,7 +96,11 @@ async function append(cfg, event, store) {
     } catch (err) {
       // A concurrent create/update may win. Never overwrite a newer log or
       // repeat a write whose acknowledgement was lost.
-      if (attempt >= 4 || !/Precondition|already exists/i.test(err.name + ' ' + err.message)) throw err
+      if (attempt >= 4 || !/Precondition|already exists/i.test(err.name + ' ' + err.message)) {
+        const stage = !etag ? 'create' : /^W\//i.test(etag) ? 'update-weak' : 'update'
+        warn(stage, err)
+        return
+      }
       await new Promise((resolve) => setTimeout(resolve, 15 + Math.random() * 40))
     }
   }
@@ -81,7 +112,7 @@ export function record(cfg, client, action, store, usage) {
   if (!cfg.analytics || !client) return
   const pending = Promise.resolve(usage)
     .then((fields) => append(cfg, { at: Date.now(), ...client, action, ...fields }, store))
-    .catch(() => console.warn('Activity write failed'))
+    .catch((err) => warn('read', err))
   if (store?.defer) store.defer(pending)
   else waitUntil(pending)
 }
