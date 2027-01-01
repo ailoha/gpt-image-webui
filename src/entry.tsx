@@ -298,7 +298,7 @@ function Entry() {
               )}
               {status.analytics && (
                 <p className="access-note">
-                  {tr('本站记录访问时间、设备类型、粗略地区、脱敏网段和 AI 用量。')}
+                  {tr('本站记录访问时间、设备类型、粗略地区、完整 IP 地址和 AI 用量。')}
                 </p>
               )}
               {status.setupIssue ? (

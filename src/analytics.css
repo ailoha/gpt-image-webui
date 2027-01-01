@@ -127,6 +127,17 @@
   display: block;
   margin-top: 3px;
 }
+.analytics li .an-location:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.5em;
+}
+.an-address {
+  min-width: 0;
+  text-wrap: balance;
+  -webkit-user-select: all;
+  user-select: all;
+}
 .analytics li .an-details {
   text-align: end;
 }
@@ -187,6 +198,9 @@
   }
   .analytics li > div:nth-child(2) {
     text-align: end;
+  }
+  .analytics li .an-location {
+    justify-content: end;
   }
   .analytics li .an-details {
     grid-column: 1/-1;

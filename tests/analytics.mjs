@@ -12,13 +12,15 @@ const site = await createServer({
   server: { host: '127.0.0.1', port, strictPort: true, hmr: false },
   logLevel: 'error',
 })
+const ipv4 = '203.0.113.97'
+const ipv6 = '2001:0db8:1234:5678:9abc:def0:1234:abcd'
 const events = Array.from({ length: 48 }, (_, i) => ({
   at: Date.now() - (i === 47 ? 12 * 86400000 : i * 90000),
   action: ['generate', 'visit', 'chat', 'login'][i % 4],
   method: i % 3 ? 'password' : 'github',
   device: i % 3 ? 'iPhone · Safari' : 'Windows · Chrome',
   country: i % 3 ? 'JP' : 'US',
-  network: i % 3 ? '2001:db8:fbaf::/48' : '203.0.113.*',
+  network: i === 12 ? '203.0.113.*' : i === 13 ? '2001:db8:fbaf::/48' : i % 3 ? ipv6 : ipv4,
   session: 's' + (i % 9),
   ...(i % 2 === 0 && {
     state: i === 4 ? 'unknown' : 'ok',
@@ -92,7 +94,11 @@ async function exercise(width) {
   })
   const check = async () => {
     const clipped = await page.evaluate(() =>
-      [...document.querySelectorAll('html,.analytics,.an-panel,.an-stats,.an-tabs,button,.analytics li')]
+      [
+        ...document.querySelectorAll(
+          'html,.analytics,.an-panel,.an-stats,.an-tabs,button,.analytics li,.analytics li small,.an-address',
+        ),
+      ]
         .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
         .map((el) => [el.className, el.scrollWidth, el.clientWidth]),
     )
@@ -127,12 +133,23 @@ async function exercise(width) {
     await records.waitFor()
     await count(sections.nth(1), 5)
     await count(records, 15)
+    for (const panel of [sections.nth(1), records]) {
+      const addresses = await panel.locator('.an-address').allTextContents()
+      assert(addresses.includes(ipv4) && addresses.includes(ipv6))
+    }
+    const addresses = await records.locator('.an-address').allTextContents()
+    assert(addresses.includes('203.0.113.*') && addresses.includes('2001:db8:fbaf::/48'))
+    assert.equal(await page.getByText(/Older entries ending in/).count(), 1)
     assert.deepEqual((await page.locator('.an-stats strong').allTextContents()).slice(0, 4), [
       '12',
       '24',
       '23',
       '507,035',
     ])
+    const longAddress = sections.nth(1).locator('.an-address').filter({ hasText: ipv6 }).first()
+    await longAddress.selectText()
+    assert.equal(await page.evaluate(() => window.getSelection()?.toString()), ipv6)
+    await page.evaluate(() => window.getSelection()?.removeAllRanges())
     await shot('an-en')
     await check()
     await sections.nth(1).locator('.an-more button').first().click()
@@ -173,11 +190,12 @@ async function exercise(width) {
     mode = 'guest'
     await page.getByRole('link', { name: '返回工作台' }).click()
     await page.locator('.access-form').waitFor()
+    assert.equal(await page.getByText(/完整 IP 地址/).count(), 1)
     assert.equal(visits, 1)
     assert.deepEqual(issues, [])
     console.log(
       width,
-      'analytics permissions, filters, totals, translations, mobile layout and reauthentication OK',
+      'analytics permissions, full IPv4/IPv6, old networks, filters, totals, translations, mobile layout and reauthentication OK',
     )
   } catch (e) {
     await shot('an-error')

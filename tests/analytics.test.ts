@@ -118,7 +118,7 @@ test('off by default, requires a private site, storage and the signed GitHub own
   )
 })
 
-test('fixed OAuth destination, account checks and per-session masking across visits and sign-ins', async () => {
+test('fixed OAuth destination, account checks and session privacy and complete visit addresses', async () => {
   const { store, report } = fixture()
   async function callback(target: string, id: number) {
     const redirect = await auth(get('auth?op=github&target=' + target), env, noNetwork, store)
@@ -144,7 +144,9 @@ test('fixed OAuth destination, account checks and per-session masking across vis
     'x-vercel-ip-country': 'JP',
   }
   const info = await auth(get('auth', session, headers), env, noNetwork, store)
-  assert.equal((await info.json()).analytics, true)
+  const status = await info.json()
+  assert.equal(status.analytics, true)
+  assert(!JSON.stringify(status).includes('203.0.113.97'))
   await auth(get('auth', session), env, noNetwork, store)
   await auth(get('auth', '', { ...headers, 'sec-fetch-site': 'cross-site' }), env, noNetwork, store)
   await auth(
@@ -170,15 +172,57 @@ test('fixed OAuth destination, account checks and per-session masking across vis
   assert.equal(rows.length, 8)
   assert.equal(rows.filter((r: any) => r.action === 'visit').length, 2)
   assert.equal(rows.filter((r: any) => r.session === data.current).length, 2)
-  assert.equal(rows.find((r: any) => r.method === 'guest').network, '2001:db8:0::/48')
+  assert.equal(rows.find((r: any) => r.method === 'guest').network, '2001:db8::17')
   const visit = rows.find((r: any) => r.action === 'visit' && r.method === 'github')
-  assert.equal(visit.network, '203.0.113.*')
+  assert.equal(visit.network, '203.0.113.97')
   assert.equal(visit.country, 'JP')
   assert.equal(visit.device, 'iPhone · Safari')
   assert.doesNotMatch(
     JSON.stringify(data),
-    /never-store-me|test password|secret-ua|oauth-token|203\.0\.113\.97|mock-key|private-session-id|etag|__Host/,
+    /never-store-me|test password|secret-ua|oauth-token|mock-key|private-session-id|etag|__Host/,
   )
+})
+
+test('record just the validated edge address, never a free-form proxy header', () => {
+  const address = (headers: Record<string, string>) => source(get('auth', '', headers), cfg).network
+  const ipv6 = '2001:0db8:abcd:1234:1234:5678:0123:abcd'
+  assert.equal(
+    address({ 'x-vercel-forwarded-for': ' 203.0.113.201, 198.51.100.1', 'x-real-ip': '192.0.2.5' }),
+    '203.0.113.201',
+  )
+  assert.equal(address({ 'x-real-ip': ipv6 }), ipv6)
+  assert.equal(address({ 'x-vercel-forwarded-for': '::ffff:192.0.2.1' }), '::ffff:192.0.2.1')
+  assert.equal(address({ 'x-vercel-forwarded-for': 'invalid', 'x-real-ip': '192.0.2.17' }), '192.0.2.17')
+  assert.equal(address({ 'x-forwarded-for': '192.0.2.17', 'cf-connecting-ip': '192.0.2.18' }), undefined)
+  for (const value of ['', '203.0.113.256', '203.0.113.9:888', '8x', 'fe80::1%invalid', 'foo, 192.0.2.1'])
+    assert.equal(address({ 'x-vercel-forwarded-for': value }), undefined)
+})
+
+test('old masked networks stay unchanged and only the owner can read new addresses', async () => {
+  const { store, report } = fixture()
+  const headers = { 'x-real-ip': '203.0.113.99' }
+  for (const network of ['203.0.113.*', '2001:db8:abcd::/48']) {
+    record(cfg, { ...source(get('auth'), cfg), network }, 'visit', store)
+  }
+  const login = await auth(
+    post('auth?op=login', { password: env.ACCESS_PASSWORD }, headers),
+    env,
+    noNetwork,
+    store,
+  )
+  assert.equal(login.status, 200)
+  assert(!JSON.stringify(await login.json()).includes('203.0.113.99'))
+  const { events } = await report()
+  assert.deepEqual(events.map((r: any) => r.network).sort(), [
+    '2001:db8:abcd::/48',
+    '203.0.113.*',
+    '203.0.113.99',
+  ])
+  for (const authCookie of ['', cookie('password')]) {
+    const denied = await analytics(get('analytics', authCookie), env, store)
+    assert.equal(denied.status, authCookie ? 403 : 401)
+    assert(!JSON.stringify(await denied.json()).includes('203.0.113'))
+  }
 })
 
 test('large and chunked image responses are forwarded intact and counted once without recording content', async () => {
@@ -191,7 +235,7 @@ test('large and chunked image responses are forwarded intact and counted once wi
     usage,
   })
   const res = await studio(
-    post('studio?op=generate', { ...input, n: 2 }),
+    post('studio?op=generate', { ...input, n: 2 }, { 'x-real-ip': '198.51.100.90' }),
     env,
     async () =>
       new Response(
@@ -212,6 +256,7 @@ test('large and chunked image responses are forwarded intact and counted once wi
   const { events } = await report()
   assert.equal(events.length, 1)
   const [row] = events
+  assert.equal(row.network, '198.51.100.90')
   assert.equal(row.state, 'ok')
   assert.equal(row.action, 'generate')
   assert.equal(row.images, 2)
@@ -313,6 +358,7 @@ test('background charges are recorded from the winning claim only, never from re
     'x-image-ticket': '1'.repeat(64),
     'x-client-request-id': id,
     'user-agent': 'Mozilla/5.0 (Linux; Android 15) Chrome/100',
+    'x-vercel-forwarded-for': '2001:db8:abcd:ef12::87',
   }
   const request = (op: string) => jobs(post('jobs?op=' + op, input, headers), env, store)
   for (let i = 0; i < 2; i++) assert.equal((await request('generate')).status, 202)
@@ -335,10 +381,11 @@ test('background charges are recorded from the winning claim only, never from re
   assert.equal(events[0].background, true)
   assert.equal(events[0].images, 1)
   assert.equal(events[0].device, 'Android · Chrome')
+  assert.equal(events[0].network, '2001:db8:abcd:ef12::87')
   assert.equal(events[0].tokens, 70)
   assert(!JSON.stringify(events).includes(id))
   assert.doesNotMatch(JSON.stringify(events), /private-|mock-key|private-session-id/)
-  assert.doesNotMatch(JSON.stringify(msg), /Chrome|prompt|device/)
+  assert.doesNotMatch(JSON.stringify(msg), /Chrome|prompt|device|2001:db8/)
 })
 
 test('concurrent updates preserve events, expire old entries, cap the log and isolate owners', async () => {

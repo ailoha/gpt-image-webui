@@ -14,15 +14,12 @@ export function sessionTag(cfg, user) {
       .slice(0, 16)
 }
 
-function subnet(address) {
-  const ip = address?.split(',')[0].trim()
-  if (isIP(ip) === 4) return ip.slice(0, ip.lastIndexOf('.')) + '.*'
-  if (isIP(ip) === 6 && !ip.includes('%')) {
-    const [left, right] = new URL('http://[' + ip + ']').hostname.slice(1, -1).split('::')
-    const first = left ? left.split(':') : []
-    const last = right ? right.split(':') : []
-    while (first.length + last.length < 8) first.push('0')
-    return [...first, ...last].slice(0, 3).join(':') + '::/48'
+// Keep one validated address from the hosting platform, never the proxy chain.
+// Existing records use the same field and contain only the old subnet.
+function clientAddress(headers) {
+  for (const name of ['x-vercel-forwarded-for', 'x-real-ip']) {
+    const ip = headers.get(name)?.split(',', 1)[0].trim()
+    if (ip && !ip.includes('%') && isIP(ip)) return ip
   }
 }
 
@@ -46,7 +43,7 @@ export function source(req, cfg, user) {
     session: sessionTag(cfg, user),
     device: device(req.headers.get('user-agent') || ''),
     country: /^[A-Z]{2}$/.test(country) ? country : undefined,
-    network: subnet(req.headers.get('x-vercel-forwarded-for') || req.headers.get('x-real-ip')),
+    network: clientAddress(req.headers),
   }
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import {
   ArrowLeft,
   ChevronDown,
@@ -65,7 +65,7 @@ function List({ rows, initial, current }: { rows: Row[]; initial: number; curren
     <>
       <ul>
         {rows.slice(0, max).map((e, i) => {
-          const area = [e.country && regions.of(e.country), e.network].filter(Boolean).join(' · ')
+          const region = e.country && regions.of(e.country)
           const details = [
             e.model?.replace('gpt-image-2.6-', ''),
             e.size && e.size !== 'auto' && e.size,
@@ -94,7 +94,20 @@ function List({ rows, initial, current }: { rows: Row[]; initial: number; curren
               </div>
               <div>
                 {current ? method(e) : [method(e), device(e)].join(' · ')}
-                <small>{area}</small>
+                <small className="an-location">
+                  {region}
+                  {e.network && (
+                    <bdi className="an-address" dir="ltr">
+                      {e.network.split(':').map((part, index) => (
+                        <Fragment key={index}>
+                          {index > 0 && ':'}
+                          {index > 0 && part && <wbr />}
+                          {part}
+                        </Fragment>
+                      ))}
+                    </bdi>
+                  )}
+                </small>
               </div>
               {(current || usage || details) && (
                 <div className="an-details">
@@ -223,6 +236,9 @@ function Summary({ report }: { report: Report }) {
       <p className="an-note">
         {tr('按本地时间显示近 {0} 天内最新的 {1} 条记录。', report.days, number(report.limit))}
         {report.events.length === report.limit && tr('已达记录上限，较早的数据可能不完整。')}
+        {events.some((e) => e.network?.endsWith('.*') || e.network?.endsWith('/48')) && (
+          <> {tr('带 * 或 /48 的旧记录只保存了网段，无法还原完整 IP。')}</>
+        )}
       </p>
     </>
   )

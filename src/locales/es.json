@@ -1095,6 +1095,7 @@
   "本站未启用访问与用量统计。": "Las estadísticas del sitio están desactivadas.",
   "正在读取统计…": "Cargando estadísticas…",
   "暂时无法读取统计，请刷新重试。": "No se pudo cargar la actividad. Actualiza para volver a intentarlo.",
-  "本站记录访问时间、设备类型、粗略地区、脱敏网段和 AI 用量。": "Este sitio registra la hora de acceso, el tipo de dispositivo, la región aproximada, la red enmascarada y el uso de IA.",
-  "请求失败 {0} 次，结果未知 {1} 次。": "Solicitudes fallidas {0} · Sin confirmar {1}."
+  "本站记录访问时间、设备类型、粗略地区、完整 IP 地址和 AI 用量。": "Este sitio registra la hora de acceso, el tipo de dispositivo, la región aproximada, la dirección IP completa y el uso de IA.",
+  "请求失败 {0} 次，结果未知 {1} 次。": "Solicitudes fallidas {0} · Sin confirmar {1}.",
+  "带 * 或 /48 的旧记录只保存了网段，无法还原完整 IP。": "Los registros antiguos que terminan en * o /48 solo conservan la subred. No se puede recuperar la dirección IP completa."
 }
