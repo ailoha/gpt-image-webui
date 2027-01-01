@@ -2,11 +2,12 @@ import { Readable } from 'node:stream'
 import { auth } from './access.mjs'
 import { studio } from './studio.mjs'
 import { jobs } from './jobs.mjs'
+import { analytics } from '../api/analytics.js'
 
 // The dev and preview servers run the same Web handlers as the deployed functions.
 // Only bind these endpoints to loopback. Vite never serializes env into a define.
 export function localApi(env, transport = () => fetch, jobStore) {
-  if (!jobStore) env = { ...env, BACKGROUND_JOBS: 'false' }
+  if (!jobStore) env = { ...env, BACKGROUND_JOBS: 'false', ANALYTICS_ENABLED: 'false' }
   function install(server) {
     server.middlewares.use(async (req, res, next) => {
       if (!req.url?.startsWith('/api/')) return next()
@@ -20,14 +21,12 @@ export function localApi(env, transport = () => fetch, jobStore) {
       })
       try {
         const url = new URL('http://' + req.headers.host + req.url)
-        const handler =
-          url.pathname === '/api/auth'
-            ? auth
-            : url.pathname === '/api/studio'
-              ? studio
-              : url.pathname === '/api/jobs'
-                ? jobs
-                : null
+        const handler = {
+          '/api/auth': auth,
+          '/api/studio': studio,
+          '/api/jobs': jobs,
+          '/api/analytics': analytics,
+        }[url.pathname]
         if (!handler) {
           res.writeHead(404).end()
           return
@@ -40,11 +39,14 @@ export function localApi(env, transport = () => fetch, jobStore) {
           signal: controller.signal,
         })
         const target = transport(request)
-        const response = await handler(
-          request,
-          env,
-          handler === jobs ? jobStore?.(request, target, env) : target,
-        )
+        const store =
+          handler === jobs || env.ANALYTICS_ENABLED === 'true'
+            ? jobStore?.(request, target, env)
+            : undefined
+        const response =
+          handler === jobs || handler === analytics
+            ? await handler(request, env, store)
+            : await handler(request, env, target, store)
         const headers = Object.fromEntries(response.headers)
         if (response.headers.has('set-cookie')) headers['set-cookie'] = response.headers.getSetCookie()
         res.writeHead(response.status, headers)

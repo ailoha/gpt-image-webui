@@ -84,6 +84,7 @@ Use **Vercel → Project → Settings → Environment Variables**. Use [Secret](
 | `SITE_ORIGIN` | For GitHub sign-in, the canonical HTTPS origin, e.g. `https://studio.example.com`. |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_USER_ID` | For GitHub sign-in. The allowed user ID is numeric. |
 | `BACKGROUND_JOBS` | Optional. Set to `true` with private Blob storage for background generation. |
+| `ANALYTICS_ENABLED` | Optional. Set to `true` for [owner analytics](#site-activity-and-usage) with GitHub sign-in and private Blob storage. |
 | `BLOB_READ_WRITE_TOKEN` or `BLOB_STORE_ID` | Provided by the connected private store. The store ID uses Vercel OIDC. Never use a `VITE_` prefix. |
 | `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` | Optional routing headers for projects that require them. |
 | `OPENAI_TEXT_MODELS` | Optional comma-separated allowlist for prompt assistance and chat. Defaults to `gpt-5.4-mini,gpt-5.4`. Requires Responses API access. |
@@ -102,10 +103,22 @@ Use a single line for `ACCESS_PASSWORD`. Each Unicode code point counts once, in
 3. Set `SITE_ORIGIN` and all three `GITHUB_*` values above. Get the account’s numeric `id` from `https://api.github.com/users/YOUR_USERNAME`. Only that ID can enter via GitHub. Other GitHub accounts are denied.
 4. Keep `ACCESS_PASSWORD` for a second sign-in method or remove it for GitHub-only access. Remove `ALLOW_PUBLIC_ACCESS` and redeploy. GitHub sign-in always returns to the canonical domain.
 
+## Site activity and usage
+
+Analytics are off by default. On a private site, configure [GitHub sign-in](#github-sign-in), connect a **private** Vercel Blob store to Production, set `ANALYTICS_ENABLED=true` and redeploy. You can reuse the store for background jobs or leave background generation off. The app uses no external analytics service.
+
+Open **Settings → Site activity & usage** or visit `/analytics` on your canonical domain. Only the configured GitHub account can read the report. Password users can still use the studio. Public deployments and local Vite sessions do not record activity.
+
+- Choose today, the last 7 days or the last 30 days in your local time. Openings and reloads of the home page count as views, including the sign-in screen. The report groups signed-in activity by session. Signing in again creates a new session.
+- AI requests include foreground and background generation, edits, chat and prompt assistance. Previews, polling, downloads and repeated job deliveries add no requests. Returned images count final outputs from the provider. The report sums available token counts and estimates only the image model’s cost. Check [OpenAI Usage](https://platform.openai.com/usage) for billing. Timeouts, storage failures and missing usage may leave gaps.
+- The private log shows the latest 1,000 events within 30 days. It records time, sign-in method and outcome, session tag, browser and device category, country, masked network, operation, requested model and size, result and usage. It excludes full IP addresses, raw user agents, credentials, prompts and images. Enable it only after informing your users. Recording uses [Blob operations](https://vercel.com/docs/vercel-blob/usage-and-pricing).
+- Remove the switch and redeploy to stop recording. The app filters expired entries on read and prunes them on write. An inactive log has a [30-day Blob TTL](https://vercel.com/docs/vercel-blob/using-blob-sdk) from its last write. Physical deletion may lag. The separate **Usage & budget** panel is local to the browser. Clearing local records leaves the site report unchanged.
+
 ## Request path and privacy
 
 ```text
 Browser → /api/auth   → password check or GitHub sign-in
+Owner   → /api/analytics → private activity log (optional)
 Browser → /api/studio → OpenAI Images, Responses or Uploads API
 Browser → /api/jobs   → private Blob + Vercel Queues → worker → OpenAI
 Browser ← /api/jobs   ← private result, then a local save and cleanup acknowledgement
@@ -118,7 +131,7 @@ The browser calls the same origin. Vercel Functions authenticate each request, c
 - After the original files commit to IndexedDB, the site acknowledges the save and requests deletion. With saving off, a locked gallery or insufficient local space, uncollected results remain available for up to 24 hours from submission. Deleting a temporary image removes it from recovery. Deleting the whole batch requests early cleanup. The app enforces expiry and schedules cleanup. Physical deletion may lag. [Blob TTL](https://vercel.com/docs/vercel-blob/using-blob-sdk) provides a second cleanup path. Small deduplication receipts can persist briefly after image deletion. OpenAI’s own retention and explicit stored edits are separate.
 - The browser keeps a temporary recovery record with the job settings, the prompt if local saving is enabled, and any reference data needed for strict local mask composition. Gallery encryption covers these records. They are excluded from exports.
 - Foreground image results and live previews stream through the function. For inputs approaching the [Vercel request limit](https://vercel.com/docs/functions/limitations), private sites ask before sending the original in parts via [OpenAI Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create). This needs file permissions. The app requests deletion after use and sets one-hour file expiry. To avoid temporary uploads, resize references locally. Large text or edit states must still fit a single request.
-- Drafts, usage and preferences are local. The gallery passphrase protects saved gallery data and parked jobs. It does not encrypt exports, drafts or browser settings. The old version’s browser keys are never imported. Use **Remove old key** on the original domain if needed.
+- Drafts, personal budget records and preferences are local. The gallery passphrase protects saved gallery data and parked jobs. It does not encrypt exports, drafts or browser settings. The old version’s browser keys are never imported. Use **Remove old key** on the original domain if needed.
 - Stopping a job cannot guarantee cancellation upstream. Verify charges before retrying. Hosting limits and API availability vary. Restrict deployment access and collection of personal data to your needs.
 
 ## Local development

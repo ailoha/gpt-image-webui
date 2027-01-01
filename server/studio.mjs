@@ -1,3 +1,5 @@
+import { source } from './activity.mjs'
+import { measure, requestStats } from './usage.mjs'
 import { bounded, config, fail, json, limited, privateHeaders, sameSite, session } from './access.mjs'
 import { transfer } from './transfer.mjs'
 
@@ -284,7 +286,7 @@ async function safeFailure(up, headers) {
   )
 }
 
-export async function studio(req, env = process.env, send = fetch) {
+export async function studio(req, env = process.env, send = fetch, store) {
   if (req.method !== 'POST') return fail('method_not_allowed', 405)
   if (!sameSite(req) || req.headers.has('authorization')) return fail('access_denied', 403)
   const cfg = config(req, env),
@@ -307,7 +309,8 @@ export async function studio(req, env = process.env, send = fetch) {
   if (op === 'upload' || op === 'release') return transfer(req, cfg, s, op, call)
   const input = await validated(req, env, cfg, op)
   if (input instanceof Response) return input
-  return execute(op, input.body, call)
+  const res = await execute(op, input.body, call)
+  return input.stats ? measure(res, cfg, source(req, cfg, s), input.stats, store) : res
 }
 
 export function provider(cfg, clientId, signal, send) {
@@ -333,18 +336,21 @@ export function provider(cfg, clientId, signal, send) {
 }
 
 export async function validated(req, env, cfg, op, background = false) {
-  let body, raw
+  let body, raw, stats
   if (op !== 'models') {
     const mime = req.headers.get('content-type') || ''
     try {
       raw = await bounded(req, 4_370_000)
-      if (op === 'edit' && /^multipart\/form-data;/i.test(mime)) body = await formEdit(req, raw, cfg.pub)
-      else {
+      if (op === 'edit' && /^multipart\/form-data;/i.test(mime)) {
+        body = await formEdit(req, raw, cfg.pub)
+        if (cfg.analytics) stats = requestStats(op, body, background)
+      } else {
         if (mime.split(';')[0] !== 'application/json') return fail('bad_input', 415)
         const b = JSON.parse(raw.toString())
         if (!(op === 'chat' ? responses(b, env, cfg.pub) : imageRequest(b, op === 'edit', cfg.pub)))
           return fail(cfg.pub ? 'public_restriction' : 'bad_input', 400)
         if (background && (b.stream || (op === 'chat' && !b.tools))) return fail('bad_input', 400)
+        if (cfg.analytics) stats = requestStats(op, b, background)
         body = JSON.stringify(b)
       }
       if (background && body instanceof FormData && body.has('stream')) return fail('bad_input', 400)
@@ -355,7 +361,7 @@ export async function validated(req, env, cfg, op, background = false) {
       )
     }
   }
-  return { body, raw }
+  return { body, raw, stats }
 }
 
 export async function execute(op, body, call) {

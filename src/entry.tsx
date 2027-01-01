@@ -8,12 +8,15 @@ import { tr, initialLanguage, changeLanguage } from './i18n'
 import { LanguagePicker, useLanguage } from './LanguagePicker'
 import './access.css'
 
+const isAnalytics = /^\/analytics\/?$/.test(location.pathname)
+const Analytics = lazy(() => import('./Analytics'))
 const Workspace = lazy(() => import('./main'))
 export type Account = {
   authenticated: true
   method: 'password' | 'github' | 'public'
   ready: boolean
   background?: boolean
+  analytics?: boolean
   expires?: number
   scope: string
 }
@@ -21,6 +24,7 @@ type Access = {
   configured: boolean
   github: boolean
   githubOrigin?: string
+  analytics?: boolean
   password: boolean
   setupIssue?: 'password_length' | 'password_invalid' | 'github' | 'conflict'
 } & (Account | { authenticated: false })
@@ -76,10 +80,14 @@ function Entry() {
   })
   const pending = useRef(0)
 
-  async function check() {
+  async function check(visit = false) {
     const seq = ++pending.current
     try {
-      const r = await fetch('/api/auth', { cache: 'no-store', redirect: 'error' })
+      const r = await fetch('/api/auth', {
+        cache: 'no-store',
+        redirect: 'error',
+        ...(visit && { headers: { 'x-image-visit': '1' } }),
+      })
       if (!r.ok) throw Error()
       const data = await r.json()
       if (seq === pending.current) setStatus(data)
@@ -148,7 +156,7 @@ function Entry() {
     }
   }
   useEffect(() => {
-    void check()
+    void check(location.pathname === '/')
     const expire = () => {
       ++pending.current
       setStatus((s) => s && { ...s, authenticated: false })
@@ -200,6 +208,18 @@ function Entry() {
       window.removeEventListener('keydown', activity)
     }
   }, [status, idle])
+
+  if (isAnalytics && status)
+    return (
+      <Suspense fallback={<Loading />}>
+        <Analytics
+          github={status.analytics ? status.githubOrigin : undefined}
+          owner={status.authenticated && status.method === 'github'}
+          signOut={signOut}
+          error={error ? tr(error) : ''}
+        />
+      </Suspense>
+    )
 
   if (status?.authenticated)
     return (
@@ -275,6 +295,11 @@ function Entry() {
                   </svg>
                   {tr('使用 GitHub 登录')}
                 </a>
+              )}
+              {status.analytics && (
+                <p className="access-note">
+                  {tr('本站记录访问时间、设备类型、粗略地区、脱敏网段和 AI 用量。')}
+                </p>
               )}
               {status.setupIssue ? (
                 <p role="status" className="access-issue">

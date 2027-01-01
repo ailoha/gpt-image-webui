@@ -20,12 +20,14 @@
     "test:conversation": "node tests/conversation.mjs",
     "test:workspace": "node tests/workspace.mjs",
     "test:languages": "node tests/languages.mjs",
-    "test:ui": "npm run test:browser && npm run test:editor && npm run test:portfolio && npm run test:conversation && npm run test:workspace && npm run test:languages && npm run test:recovery",
+    "test:ui": "npm run test:browser && npm run test:editor && npm run test:portfolio && npm run test:conversation && npm run test:workspace && npm run test:languages && npm run test:recovery && npm run test:analytics",
     "check": "npm test && npm run build && npm run test:ui",
+    "test:analytics": "node tests/analytics.mjs",
     "test:recovery": "node tests/recovery.mjs"
   },
   "dependencies": {
     "@vercel/blob": "^3.0.1",
+    "@vercel/functions": "^4.0.10",
     "@vercel/queue": "^0.12.1",
     "dompurify": "^3.5.2",
     "fflate": "^0.8.4",

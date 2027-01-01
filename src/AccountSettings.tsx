@@ -1,6 +1,6 @@
 import { language, tr } from './i18n.ts'
 import { useEffect, useRef, useState } from 'react'
-import { LogOut, ShieldCheck } from 'lucide-react'
+import { ChartNoAxesColumn, LogOut, ShieldCheck } from 'lucide-react'
 import { checkConnection } from './api'
 import { Modal, Select } from './ui'
 import { LanguagePicker } from './LanguagePicker'
@@ -119,6 +119,15 @@ export default function AccountSettings({
               </div>
             )}
             <small className="muted">{tr('检测只读取模型列表，无法验证生图权限或剩余额度。')}</small>
+            {account.analytics && (
+              <div className="group">
+                <a href="/analytics" target="_blank" rel="noopener noreferrer">
+                  <ChartNoAxesColumn />
+                  {tr('全站访问与用量')}
+                </a>
+                <small>{tr('仅限站点管理员使用已绑定的 GitHub 账号查看。')}</small>
+              </div>
+            )}
             <Select
               label={tr('空闲自动退出')}
               value={idle}

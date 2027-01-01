@@ -61,7 +61,8 @@
 
 ## 额度、密钥和安全
 
-- 在「高级 → 用量与预算」填写本期赠额、起止日、消费提醒比例、单次确认金额和每日或每月上限。达到本地上限时暂停新请求。请求记录可导出 CSV 或 JSON。用量仅统计本机此站点的请求，清除记录会重置本地统计。
-- 费用来自接口返回用量或请求前输出估算，可能缺少输入、主模型和中断请求费用。其他设备和应用的消费不可见。余额、到期日和实际支出以 [Credit grants](https://platform.openai.com/settings/organization/billing/credit-grants) 和 [Usage](https://platform.openai.com/usage) 为准。
+- 在「高级 → 用量与预算」填写本期赠额、起止日、消费提醒比例、单次确认金额和每日或每月上限。达到本地上限时暂停新请求。请求记录可导出 CSV 或 JSON。此面板只统计本机此站点的请求，清除记录会重置本地统计。
+- 开启[全站访问与用量](../README.zh-CN.md#全站访问与用量)后，管理员可通过绑定的 GitHub 账号登录 `/analytics`，查看跨设备访问、登录和用量。它从开启时开始记录，不导入本机历史。
+- 费用来自接口返回用量或请求前输出估算，可能缺少输入、主模型和中断请求费用。本机预算不包含其他设备和应用的消费。余额、到期日和实际支出以 [Credit grants](https://platform.openai.com/settings/organization/billing/credit-grants) 和 [Usage](https://platform.openai.com/usage) 为准。
 - 在「设置」可启用空闲自动退出。退出会中止本页等待、清空未暂存队列和对话，并通知同源标签页。撤销密钥需要在 [OpenAI 平台](https://platform.openai.com/api-keys)操作。服务端环境变量的变更需重新部署。
 - 旧域名和新域名不共享本机数据。备份恢复后，原有密钥或项目不匹配的编辑状态、暂存任务无法直接续用，可以导出图片再做普通编辑。旧密钥不会自动迁移。详见[连接方式、参数与安全边界](api.md)。

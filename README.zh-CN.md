@@ -84,6 +84,7 @@ PNG、JPEG 和 GIF 直接分享图片文件。为兼容相册，WebP 和经过�
 | `SITE_ORIGIN` | GitHub 认证的正式 HTTPS 域名，例如 `https://studio.example.com`。 |
 | `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、`GITHUB_USER_ID` | GitHub 登录所需。用户 ID 须填获准账号的数字编号。 |
 | `BACKGROUND_JOBS` | 可选。连接私有 Blob 存储后设为 `true`，启用后台生成。 |
+| `ANALYTICS_ENABLED` | 可选。私人站点配置 GitHub 登录并连接私有 Blob 后，设为 `true` 开启[全站访问与用量](#全站访问与用量)。 |
 | `BLOB_READ_WRITE_TOKEN` 或 `BLOB_STORE_ID` | 连接私有存储后由平台提供。使用存储 ID 时搭配 Vercel OIDC。请勿加 `VITE_` 前缀。 |
 | `OPENAI_ORG_ID`、`OPENAI_PROJECT_ID` | 可选。项目需要指定组织或项目请求头时填写。 |
 | `OPENAI_TEXT_MODELS` | 可选。对话和提示词助手的主模型白名单，英文逗号分隔。默认 `gpt-5.4-mini,gpt-5.4`，需开放 Responses API 权限。 |
@@ -102,10 +103,22 @@ PNG、JPEG 和 GIF 直接分享图片文件。为兼容相册，WebP 和经过�
 3. 配置 `SITE_ORIGIN` 和上表中的三个 `GITHUB_*` 变量。访问 `https://api.github.com/users/你的用户名`，查找数字字段 `id`。通过 GitHub 登录时，只允许这个账号进入。
 4. 想保留两种登录方式就留着 `ACCESS_PASSWORD`，只想用 GitHub 登录就移除密码。移除 `ALLOW_PUBLIC_ACCESS` 并重新部署。GitHub 登录完成后会回到正式域名。
 
+## 全站访问与用量
+
+默认关闭。私人站点先配置 [GitHub 登录](#github-登录)，将 **Private** 类型的 Vercel Blob 存储连接到 Production，添加 `ANALYTICS_ENABLED=true` 后重新部署。可复用后台任务的私有存储，也可单独启用统计。无需接入第三方统计平台。
+
+打开「设置 → 全站访问与用量」，或访问正式域名下的 `/analytics`。只有绑定的 GitHub 账号可以读取统计。使用密码登录的用户仍可正常创作。公开部署和本地 Vite 环境不记录这些数据。
+
+- 按本地时间查看今天、近 7 天或近 30 天。每次打开或刷新首页计一次访问，包括看到登录页。设备按登录会话分组，同一设备重新登录会单独列出。
+- AI 请求包含前后台生图、编辑、对话创作和提示词助手。流式预览、查询进度、重复投递同一任务和下载结果不会增加请求次数。图片数按上游返回的最终图片计。Token 只汇总已返回的用量，费用只估算图片模型部分。超时、存储故障或用量缺失可能造成统计不完整，实际账单以 [OpenAI Usage](https://platform.openai.com/usage) 为准。
+- 私有日志仅显示近 30 天内最新的 1,000 条记录，包含时间、登录方式与结果、会话标记、设备和浏览器类型、国家或地区、脱敏网段、操作、请求的模型与尺寸、结果及用量。统计不保存完整 IP、原始浏览器标识、登录凭据、提示词或图片。请提前告知使用者，并留意 [Blob 操作用量](https://vercel.com/docs/vercel-blob/usage-and-pricing)。
+- 移除开关并重新部署即可停止记录。读取时过滤过期记录，写入时清理。停用后的日志从最后一次写入算起设有 [30 天自动到期](https://vercel.com/docs/vercel-blob/using-blob-sdk)，实际删除可能稍晚。原有「用量与预算」只统计本机，清空本机记录不会影响全站统计。
+
 ## 请求与隐私
 
 ```text
 浏览器 → /api/auth   → 校验密码或通过 GitHub 授权
+管理员 → /api/analytics → 私有访问与用量记录（可选）
 浏览器 → /api/studio → OpenAI Images、Responses 或 Uploads API
 浏览器 → /api/jobs   → 私有 Blob 与 Vercel Queues → 后台函数 → OpenAI
 浏览器 ← /api/jobs   ← 取回私有结果，本地保存成功后确认清理
@@ -118,7 +131,7 @@ PNG、JPEG 和 GIF 直接分享图片文件。为兼容相册，WebP 和经过�
 - 原图成功写入 IndexedDB 后，应用确认保存并请求删除临时副本。关闭本机保存、作品库锁定或本机空间不足时，未取回的图片最多可在提交后 24 小时内读取。手动删除临时图片后不会再次取回该图，删除同批全部临时图片后会请求提前清理。应用到期停止提供结果并安排清理，实际删除可能延迟，另有 [Blob 自动到期](https://vercel.com/docs/vercel-blob/using-blob-sdk)兜底。图片删除后会短期保留小型去重记录。OpenAI 自身的保留策略和主动选择的云端续编独立生效。
 - 浏览器临时保存任务凭据和设置。本机保存开启时包含提示词，严格保留选区外像素时还会暂存合成所需的首图与遮罩。加密作品库会同时加密这些记录，导出备份不含任务凭据。
 - 前台模式的图片结果和预览通过函数流式返回。输入接近 [Vercel 请求大小限制](https://vercel.com/docs/functions/limitations) 时，私人站点会先征求同意，再通过 [OpenAI Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create) 分片上传原图。这需要文件权限。应用将临时文件设为一小时到期，使用后请求删除。也可以取消并在本机缩小图片。超大的文字和编辑状态仍需缩减到单次请求可以容纳的大小。
-- 偏好、草稿、用量记录保存在本浏览器。作品库加密覆盖本机作品和手动暂存的任务，不覆盖导出的文件、草稿或偏好。旧版浏览器密钥不会被读取或迁移，可在原域名点「移除旧密钥」。
+- 偏好、草稿和个人预算记录保存在本浏览器。作品库加密覆盖本机作品和手动暂存的任务，不覆盖导出的文件、草稿或偏好。旧版浏览器密钥不会被读取或迁移，可在原域名点「移除旧密钥」。
 - 停止等待后，上游仍可能完成请求并计费。重试前请检查账单。托管平台和 API 的限制因项目而异，请按需限制访问、减少收集个人信息。
 
 ## 本地运行

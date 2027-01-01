@@ -1,3 +1,5 @@
+import { source } from './activity.mjs'
+import { measure } from './usage.mjs'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { config, fail, json, limited, privateHeaders, sameSite, session } from './access.mjs'
 import { execute, provider, validated } from './studio.mjs'
@@ -92,6 +94,7 @@ export async function jobs(req, env, store) {
         created,
         expires: created + day * 1000,
         owner,
+        ...(cfg.analytics && { client: source(req, cfg, user) }),
         input: { op, id, mime: req.headers.get('content-type'), data: data.raw.toString('base64'), files },
       }
       try {
@@ -200,13 +203,17 @@ export async function consume(message, env, store, send = fetch) {
   const call = provider(cfg, input.id, AbortSignal.timeout(260000), send)
   let final = { ...meta, state: 'unknown' }
   try {
-    const res = await execute(input.op, prepared.body, call)
+    const response = await execute(input.op, prepared.body, call)
+    const res = measure(response, cfg, value.client, prepared.stats, store)
     const requestId = res.headers.get('x-request-id')
     if (res.ok && res.headers.get('content-type') === 'application/json') {
       final.requestId = requestId
       const bytes = Buffer.from(await res.arrayBuffer())
       await store.write(output(key), bytes, undefined, 1)
       final = { ...meta, requestId, state: 'done' }
+    } else if (res.ok) {
+      // Background operations never request a live preview stream.
+      await res.body?.cancel()
     } else if (res.status >= 400 && res.status < 500) {
       final = {
         ...meta,

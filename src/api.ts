@@ -1,3 +1,4 @@
+import { renderingCost } from './pricing.mjs'
 import { tr } from './i18n.ts'
 import { prepare, release, TransferError, webHeaders, writeOptions } from './transport.ts'
 import { sizeError } from './resolution.ts'
@@ -259,37 +260,6 @@ export function readUsage(value: unknown): Usage | undefined {
       reasoning_tokens: natural(output.reasoning_tokens),
     }
   return usage
-}
-
-// Standard rate estimate from reported image usage. Never add preview tokens
-// again on top of reported totals, guess the author model's price, or bill
-// Responses main-model usage at the image token rate.
-function renderingCost(usage?: Usage) {
-  const text = usage?.input_tokens_details?.text_tokens
-  const images = usage?.input_tokens_details?.image_tokens
-  const output = usage?.output_tokens
-  const details = usage?.output_tokens_details
-  if (
-    text === undefined ||
-    images === undefined ||
-    !output ||
-    usage?.input_tokens !== text + images ||
-    usage.total_tokens !== text + images + output ||
-    (details && ((details.text_tokens ?? 0) !== 0 || details.image_tokens !== output))
-  )
-    return
-  const ct = usage.cached_tokens_details?.cached_text_tokens,
-    ci = usage.cached_tokens_details?.cached_image_tokens
-  if (
-    ct !== undefined &&
-    ci !== undefined &&
-    ct <= text &&
-    ci <= images &&
-    (usage.cached_tokens === undefined || ct + ci === usage.cached_tokens)
-  ) {
-    return ((text - ct) * 5 + ct * 1.25 + (images - ci) * 8 + ci * 2 + output * 30) / 1_000_000
-  }
-  return (text * 5 + images * 8 + output * 30) / 1_000_000
 }
 
 export function readMeta(data: Record<string, unknown>): ApiMeta {

@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { record, source } from './activity.mjs'
 
 const age = 12 * 60 * 60
 const now = () => Math.floor(Date.now() / 1000)
@@ -92,9 +93,15 @@ export function config(req, env = process.env) {
   )
   const scope = mac(key, JSON.stringify(['studio-v1', organization, project])).slice(0, 32)
   const local = !env.VERCEL && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)
+  const storage = !!(env.BLOB_READ_WRITE_TOKEN || env.BLOB_STORE_ID)
+  const analytics =
+    env.ANALYTICS_ENABLED === 'true' && storage && enabled && !pub && github
+      ? hash(JSON.stringify([env.VERCEL_PROJECT_ID || '', callbackOrigin, owner])).toString('hex')
+      : undefined
   return {
     enabled,
-    background: env.BACKGROUND_JOBS === 'true' && !!(env.BLOB_READ_WRITE_TOKEN || env.BLOB_STORE_ID),
+    analytics,
+    background: env.BACKGROUND_JOBS === 'true' && storage,
     setupIssue,
     ready,
     pub,
@@ -159,6 +166,7 @@ function describe(cfg, s) {
     password: cfg.enabled && !!cfg.password,
     github: cfg.enabled && cfg.github,
     ...(cfg.enabled && cfg.github && { githubOrigin: cfg.callbackOrigin }),
+    ...(cfg.analytics && { analytics: true }),
     authenticated: !!s,
     ...(s && {
       method: s.method,
@@ -210,12 +218,13 @@ function redirect(to, cookies = []) {
   for (const field of cookies) headers.append('set-cookie', field)
   return new Response(null, { status: 303, headers })
 }
-function login(cfg, method) {
+function login(cfg, method, log) {
   const data = { method, id: nonce() }
+  log('login', data)
   return { info: describe(cfg, { ...data, exp: now() + age }), header: cookie(cfg, 'session', data, age) }
 }
 
-async function oauth(req, cfg, op, params, send) {
+async function oauth(req, cfg, op, params, send, log) {
   if (!cfg.github || cfg.origin !== cfg.callbackOrigin) return fail('access_denied', 403)
   const redirect_uri = cfg.callbackOrigin + '/api/auth?op=callback'
   const client_id = cfg.client
@@ -231,13 +240,18 @@ async function oauth(req, cfg, op, params, send) {
       code_challenge_method: 'S256',
       code_challenge: hash(verifier).toString('base64url'),
     })
+    const analytics = !!cfg.analytics && params.get('target') === 'analytics'
     return redirect('https://github.com/login/oauth/authorize?' + qs, [
-      cookie(cfg, 'oauth', { state, verifier }, 600),
+      cookie(cfg, 'oauth', { state, verifier, analytics }, 600),
     ])
   }
   const clear = cookie(cfg, 'oauth')
-  const denied = () => redirect('/?auth=denied', [clear])
   const attempt = read(req, cfg, 'oauth')
+  const target = cfg.analytics && attempt?.analytics ? '/analytics' : '/'
+  const denied = () => {
+    if (attempt) log('denied', { method: 'github' })
+    return redirect(target + '?auth=denied', [clear])
+  }
   const code = params.get('code')
   if (!attempt || !code || code.length > 512 || !equal(attempt.state, params.get('state') || ''))
     return denied()
@@ -267,25 +281,46 @@ async function oauth(req, cfg, op, params, send) {
       },
     })
     if (!who.ok || String((await who.json()).id) !== cfg.owner) return denied()
-    return redirect('/', [clear, login(cfg, 'github').header])
+    return redirect(target, [clear, login(cfg, 'github', log).header])
   } catch {
     return denied()
   }
 }
 
-export async function auth(req, env = process.env, send = fetch) {
+export async function auth(req, env = process.env, send = fetch, store) {
   const cfg = config(req, env)
+  const log = (action, user) => {
+    if (cfg.analytics && (user?.id || !limited(req, 'anonymous-activity', 16, 60)))
+      record(cfg, source(req, cfg, user), action, store)
+  }
   const params = new URL(req.url).searchParams
   const op = params.get('op') || 'status'
-  if (req.method === 'GET' && op === 'status') return json(describe(cfg, session(req, cfg)))
+  if (req.method === 'GET' && op === 'status') {
+    const user = session(req, cfg)
+    // Only an initial workspace load requests a visit. Status checks and the
+    // owner's dashboard do not increase the count.
+    if (
+      req.headers.get('x-image-visit') === '1' &&
+      (!req.headers.has('sec-fetch-site') || req.headers.get('sec-fetch-site') === 'same-origin')
+    )
+      log('visit', user)
+    return json(describe(cfg, user))
+  }
   if (req.method === 'GET' && cfg.enabled && (op === 'github' || op === 'callback'))
-    return oauth(req, cfg, op, params, send)
+    return oauth(req, cfg, op, params, send, log)
   if (req.method !== 'POST') return fail('method_not_allowed', 405)
   if (!sameSite(req)) return fail('access_denied', 403)
-  if (op === 'logout') return json({ ok: true }, 200, { 'Set-Cookie': cookie(cfg, 'session') })
+  if (op === 'logout') {
+    const user = session(req, cfg)
+    if (user) log('logout', user)
+    return json({ ok: true }, 200, { 'Set-Cookie': cookie(cfg, 'session') })
+  }
   if (!cfg.enabled || op !== 'login' || !cfg.password) return fail('access_denied', 403)
   const blocked = limited(req, 'login', 8, 600)
-  if (blocked) return blocked
+  if (blocked) {
+    log('blocked', { method: 'password' })
+    return blocked
+  }
   let password
   try {
     if (req.headers.get('content-type')?.split(';')[0] !== 'application/json') return fail('bad_input', 400)
@@ -293,7 +328,10 @@ export async function auth(req, env = process.env, send = fetch) {
   } catch {
     return fail('bad_input', 400)
   }
-  if (typeof password !== 'string' || !equal(password, cfg.password)) return fail('access_denied', 401)
-  const result = login(cfg, 'password')
+  if (typeof password !== 'string' || !equal(password, cfg.password)) {
+    log('denied', { method: 'password' })
+    return fail('access_denied', 401)
+  }
+  const result = login(cfg, 'password', log)
   return json(result.info, 200, { 'Set-Cookie': result.header })
 }
