@@ -65,7 +65,10 @@
 
 **输入限制**　最多 16 张 PNG、JPEG 或 WebP，每张小于 50 MB。图片多时还会受总请求大小、浏览器内存及网络限制。默认发送原文件，敏感照片请先在参考图管理中选择移除元数据并检查结果。参见[文件上传参数](https://developers.openai.com/api/reference/python/resources/images/methods/edit)。
 
-**部署限制**　临近 Vercel 单次请求上限时，私人站点会先询问是否允许使用 [OpenAI 临时文件](https://developers.openai.com/api/reference/resources/uploads/methods/create)。同意后按每片最多 3.5 MB 上传，服务端提交文件编号并请求在处理后删除。文件有效期设为一小时。项目需具备相应的文件权限。不同意时可取消并先在本机缩小图片。文字和连续编辑状态仍受请求体积限制。
+**多图与大图**　本站按请求合计体积选择上传方式。接近 [Vercel 单次请求上限](https://vercel.com/docs/functions/limitations) 时，私人站点会先征求同意，每段最多 3.5 MB。可以取消并在本机缩小图片。文字和连续编辑状态仍需放进单次请求。
+
+- 配有后台任务的私人站点会用现有的私有 Blob 暂存合计不超过 150 MB 的本地原图。浏览器关闭「后台生成」后，新任务仍可使用这条上传路径。服务器核对会话凭据和分片长度，按原顺序组装为普通编辑的多文件表单或混合引用、续编和视觉请求的 Base64 数据网址。用完请求删除分片，另设一天自动到期。
+- 轻量私人站点及更大的组合使用 [OpenAI Files](https://developers.openai.com/api/reference/resources/files/methods/create) 或 [Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create)。这条路径需要项目文件权限。服务器提交文件编号并请求在处理后删除，文件有效期设为一小时。
 
 **标注限制**　标注只叠加于第一张图，后续图片用作参考。按图像方向校正后，首图与标注层宽高须完全一致，各自最多 16,777,216 像素。标注层应保留透明像素，本网站要求小于 50 MB。建议用细线圈出目标，在提示词里写明改什么、保留什么。标注仅引导模型，圈外细节也可能变化。参见[标注编辑示例](https://developers.openai.com/api/docs/guides/image-prompting?model=gpt-image-2.6#guide-an-edit-with-markup)。
 

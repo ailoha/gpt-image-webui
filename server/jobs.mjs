@@ -3,7 +3,8 @@ import { measure } from './usage.mjs'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { config, fail, json, limited, privateHeaders, sameSite, session } from './access.mjs'
 import { execute, provider, validated } from './studio.mjs'
-import { removalIds } from './transfer.mjs'
+import { requestUploads } from './transfer.mjs'
+import { clearStaged } from './staged.mjs'
 
 const day = 86400
 const launchWindow = 10 * 60 * 1000
@@ -77,19 +78,10 @@ export async function jobs(req, env, store) {
   try {
     let row = await read(store, key)
     if (!row && start) {
-      const data = await validated(req, env, cfg, op, true)
+      const files = requestUploads(req, cfg, user)
+      if (!files) return fail('bad_input', 400)
+      const data = await validated(req, env, cfg, op, true, files)
       if (data instanceof Response) return data
-      let files = []
-      const receipts = req.headers.get('x-image-uploads')
-      if (receipts) {
-        if (receipts.length > 12000 || cfg.pub) return fail('bad_input', 400)
-        try {
-          files = removalIds(JSON.parse(receipts), cfg, user)
-        } catch {
-          return fail('bad_input', 400)
-        }
-        if (!files) return fail('bad_input', 400)
-      }
       const created = Date.now()
       const value = {
         state: 'queued',
@@ -191,10 +183,35 @@ export async function consume(message, env, store, send = fetch) {
     headers: { 'content-type': input.mime },
     body: Buffer.from(input.data, 'base64'),
   })
-  const prepared = await validated(request, env, cfg, input.op, true)
+  const prepared = await validated(request, env, cfg, input.op, true, input.files)
+  // Read the complete originals before claiming. No charge can occur on a
+  // missing part, and a competing delivery still has to win the same claim.
+  if (typeof prepared.body === 'function') {
+    try {
+      prepared.body = await prepared.body(store)
+    } catch {
+      // Only the holder of the original version may terminate this job or
+      // clean up. A racing delivery may already have finished with the files.
+      await write(
+        store,
+        key,
+        {
+          state: 'failed',
+          owner,
+          expires,
+          failure: { status: 409, data: { error: { code: 'reference_unavailable' } } },
+        },
+        etag,
+      )
+      console.warn('Reference transfer failed [read]')
+      await clearStaged(store, input.files)
+      return
+    }
+  }
   const meta = { owner, expires, started: Date.now() }
   if (prepared instanceof Response || stateOf(value) !== 'queued') {
     await write(store, key, { ...meta, state: 'unstarted' }, etag)
+    await clearStaged(store, input.files)
     return
   }
   // Claim the exact queued version BEFORE the single paid call. This write
@@ -229,9 +246,13 @@ export async function consume(message, env, store, send = fetch) {
     try {
       await write(store, key, final, claim)
     } finally {
-      // Receipts were verified in the original signed-in session. The files
-      // also have a provider-side one-hour expiry in case cleanup fails.
-      await Promise.allSettled(input.files.map((file) => call('files/' + file, undefined, 'DELETE')))
+      // Receipts were checked in the signed-in session. Both storage paths also have expiry.
+      await Promise.allSettled([
+        clearStaged(store, input.files),
+        ...input.files
+          .filter((f) => typeof f === 'string')
+          .map((file) => call('files/' + file, undefined, 'DELETE')),
+      ])
     }
   }
 }

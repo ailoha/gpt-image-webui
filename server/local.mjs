@@ -40,7 +40,12 @@ export function localApi(env, transport = () => fetch, jobStore) {
         })
         const target = transport(request)
         const store =
-          handler === jobs || env.ANALYTICS_ENABLED === 'true'
+          handler === jobs ||
+          env.ANALYTICS_ENABLED === 'true' ||
+          (handler === studio &&
+            env.BACKGROUND_JOBS === 'true' &&
+            (['stage', 'release'].includes(url.searchParams.get('op')) ||
+              request.headers.has('x-image-uploads')))
             ? jobStore?.(request, target, env)
             : undefined
         const response =

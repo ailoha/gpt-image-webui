@@ -198,7 +198,8 @@ export async function submitBackground(
     await dropTicket(t.id).catch(() => {})
     signal.throwIfAborted()
   }
-  if (receipts.length) headers.set('X-Image-Uploads', JSON.stringify(receipts.splice(0)))
+  const handedOff = receipts.splice(0)
+  if (handedOff.length) headers.set('X-Image-Uploads', JSON.stringify(handedOff))
   let response: Response | undefined
   try {
     // Exactly one submission. Even a lost HTTP acknowledgement switches to reads only.
@@ -212,6 +213,9 @@ export async function submitBackground(
     signal.throwIfAborted()
   }
   if (response && !response.ok && response.status < 500) {
+    // A definite rejection leaves cleanup to the browser. Never release on
+    // a lost response: the accepted worker might still need the originals.
+    receipts.push(...handedOff)
     if (response.status === 401) window.dispatchEvent(new Event('session-expired'))
     return terminal(t, apiError(response.status, await response.json().catch(() => null)))
   }

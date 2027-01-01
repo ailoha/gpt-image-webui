@@ -120,7 +120,7 @@ PNG、JPEG 和 GIF 直接分享图片文件。为兼容相册，WebP 和经过�
 ```text
 浏览器 → /api/auth   → 校验密码或通过 GitHub 授权
 管理员 → /api/analytics → 私有访问与用量记录（可选）
-浏览器 → /api/studio → OpenAI Images、Responses 或 Uploads API
+浏览器 → /api/studio → OpenAI Images、Responses、Files 或 Uploads API
 浏览器 → /api/jobs   → 私有 Blob 与 Vercel Queues → 后台函数 → OpenAI
 浏览器 ← /api/jobs   ← 取回私有结果，本地保存成功后确认清理
 ```
@@ -131,7 +131,9 @@ PNG、JPEG 和 GIF 直接分享图片文件。为兼容相册，WebP 和经过�
 - 后台模式将校验过的请求暂存在私有 Blob。后台函数领取任务时用状态记录替换输入内容。队列消息只含路由及校验信息。私人站点取回结果时同时检查登录会话和浏览器持有的随机凭据，不生成公开图片链接。
 - 原图成功写入 IndexedDB 后，应用确认保存并请求删除临时副本。关闭本机保存、作品库锁定或本机空间不足时，未取回的图片最多可在提交后 24 小时内读取。手动删除临时图片后不会再次取回该图，删除同批全部临时图片后会请求提前清理。应用到期停止提供结果并安排清理，实际删除可能延迟，另有 [Blob 自动到期](https://vercel.com/docs/vercel-blob/using-blob-sdk)兜底。图片删除后会短期保留小型去重记录。OpenAI 自身的保留策略和主动选择的云端续编独立生效。
 - 浏览器临时保存任务凭据和设置。本机保存开启时包含提示词，严格保留选区外像素时还会暂存合成所需的首图与遮罩。加密作品库会同时加密这些记录，导出备份不含任务凭据。
-- 前台模式的图片结果和预览通过函数流式返回。输入接近 [Vercel 请求大小限制](https://vercel.com/docs/functions/limitations) 时，私人站点会先征求同意，再通过 [OpenAI Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create) 分片上传原图。这需要文件权限。应用将临时文件设为一小时到期，使用后请求删除。也可以取消并在本机缩小图片。超大的文字和编辑状态仍需缩减到单次请求可以容纳的大小。
+- 前台模式的结果和预览通过函数流式返回。能放进单次请求的本地图片直接经本站提交。多张图片合计接近 [Vercel 请求大小限制](https://vercel.com/docs/functions/limitations) 时，私人站点会先征求同意，再分片上传原图。也可取消并在本机缩小图片。文字和编辑状态仍须放进单次请求。
+- **已启用后台任务的私人站点** 对合计不超过 150 MB 的本地图片复用本站私有 Blob，即使在浏览器中关闭「后台生成」也适用。服务器核对当前会话的上传凭据，按原顺序将原图提交到编辑或视觉接口，无需 OpenAI Files 和 Uploads 权限。使用后请求删除临时分片，并设置 [Blob 一天自动到期](https://vercel.com/docs/vercel-blob/using-blob-sdk)作为兜底，实际删除可能延迟。
+- **轻量私人站点及更大体积的图片组合** 使用 OpenAI 文件服务。单张不超过 3.5 MB 的图片通过 [Files](https://developers.openai.com/api/reference/resources/files/methods/create) 上传，更大的文件通过 [Uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create) 分片上传。这条路径需要项目文件权限，文件设为一小时到期，使用后请求删除。
 - 偏好、草稿和个人预算记录保存在本浏览器。作品库加密覆盖本机作品和手动暂存的任务，不覆盖导出的文件、草稿或偏好。旧版浏览器密钥不会被读取或迁移，可在原域名点「移除旧密钥」。
 - 停止等待后，上游仍可能完成请求并计费。重试前请检查账单。托管平台和 API 的限制因项目而异，请按需限制访问、减少收集个人信息。
 

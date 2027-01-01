@@ -86,6 +86,7 @@ export default function Prompts({
   ready,
   limitsEnabled,
   publicSite,
+  privateUploads,
   blocked,
 }: {
   draft: Draft
@@ -100,6 +101,7 @@ export default function Prompts({
   ready: boolean
   limitsEnabled: boolean
   publicSite: boolean
+  privateUploads: boolean
   blocked: string
 }) {
   const [tab, tabTo] = useState('模板')
@@ -148,6 +150,7 @@ export default function Prompts({
     try {
       const r = await assistPrompt({
         publicSite,
+        privateUploads,
         signal: controller.signal,
         mainModel: model,
         prompt: interpolate(text, vars),

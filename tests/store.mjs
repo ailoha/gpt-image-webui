@@ -17,7 +17,7 @@ export function memoryStore() {
       return next
     },
     async remove(path) {
-      rows.delete(path)
+      for (const item of Array.isArray(path) ? path : [path]) rows.delete(item)
     },
     async publish(message, options) {
       if (!messages.some((m) => m.options.idempotencyKey === options.idempotencyKey))

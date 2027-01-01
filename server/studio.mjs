@@ -1,7 +1,8 @@
 import { source } from './activity.mjs'
 import { measure, requestStats } from './usage.mjs'
 import { bounded, config, fail, json, limited, privateHeaders, sameSite, session } from './access.mjs'
-import { transfer } from './transfer.mjs'
+import { requestUploads, transfer } from './transfer.mjs'
+import { stagedBody } from './staged.mjs'
 
 // Only these app operations can spend project credits. No caller-supplied endpoint,
 // project, API credentials, response ID lookup, or arbitrary Responses tools.
@@ -64,8 +65,11 @@ function reference(r, pub, input = false, layer = false) {
       r.size > 0 &&
       (layer ? r.type === 'image/png' : ['image/png', 'image/jpeg', 'image/webp'].includes(r.type))
     )
-  if (!only(r, input ? 'type detail file_id image_url' : 'file_id image_url')) return false
+  if (!only(r, input ? 'type detail file_id image_url upload_id' : 'file_id image_url upload_id'))
+    return false
   if (input && (r.type !== 'input_image' || r.detail !== 'auto')) return false
+  if (r.upload_id !== undefined)
+    return !pub && r.image_url === undefined && r.file_id === undefined && typeof r.upload_id === 'string'
   if (r.file_id !== undefined)
     return (
       !pub &&
@@ -294,21 +298,27 @@ export async function studio(req, env = process.env, send = fetch, store) {
   if (!s) return fail('login_required', 401)
   if (!cfg.ready) return fail('not_configured', 503)
   const op = new URL(req.url).searchParams.get('op')
-  if (!['generate', 'edit', 'chat', 'models', 'upload', 'release'].includes(op))
+  if (!['generate', 'edit', 'chat', 'models', 'upload', 'stage', 'release'].includes(op))
     return fail('bad_input', 400)
-  if (cfg.pub && ['upload', 'release', 'models'].includes(op)) return fail('private_only', 403)
-  const blocked = limited(
-    req,
-    op === 'upload' ? 'upload' : 'studio',
-    op === 'upload' ? 350 : cfg.pub ? 5 : 100,
-    60,
-  )
+  if (cfg.pub && ['upload', 'stage', 'release', 'models'].includes(op)) return fail('private_only', 403)
+  const upload = op === 'upload' || op === 'stage'
+  const blocked = limited(req, upload ? 'upload' : 'studio', upload ? 350 : cfg.pub ? 5 : 100, 60)
   if (blocked) return blocked
 
   const call = provider(cfg, req.headers.get('x-client-request-id'), req.signal, send)
-  if (op === 'upload' || op === 'release') return transfer(req, cfg, s, op, call)
-  const input = await validated(req, env, cfg, op)
+  if (upload || op === 'release') return transfer(req, cfg, s, op, call, store)
+  const files = requestUploads(req, cfg, s)
+  if (!files) return fail('bad_input', 400)
+  const input = await validated(req, env, cfg, op, false, files)
   if (input instanceof Response) return input
+  if (typeof input.body === 'function') {
+    try {
+      input.body = await input.body(store)
+    } catch {
+      console.warn('Reference transfer failed [read]')
+      return fail('reference_unavailable', 409)
+    }
+  }
   const res = await execute(op, input.body, call)
   return input.stats ? measure(res, cfg, source(req, cfg, s), input.stats, store) : res
 }
@@ -335,7 +345,7 @@ export function provider(cfg, clientId, signal, send) {
   }
 }
 
-export async function validated(req, env, cfg, op, background = false) {
+export async function validated(req, env, cfg, op, background = false, files = []) {
   let body, raw, stats
   if (op !== 'models') {
     const mime = req.headers.get('content-type') || ''
@@ -351,7 +361,7 @@ export async function validated(req, env, cfg, op, background = false) {
           return fail(cfg.pub ? 'public_restriction' : 'bad_input', 400)
         if (background && (b.stream || (op === 'chat' && !b.tools))) return fail('bad_input', 400)
         if (cfg.analytics) stats = requestStats(op, b, background)
-        body = JSON.stringify(b)
+        body = stagedBody(b, files)
       }
       if (background && body instanceof FormData && body.has('stream')) return fail('bad_input', 400)
     } catch (e) {

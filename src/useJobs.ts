@@ -266,6 +266,7 @@ export function useJobs(
       const options = {
         ...d,
         publicSite,
+        privateUploads: available,
         backgroundSend: ticket
           ? (op: string, body: string | FormData, headers: Headers, receipts: string[]) =>
               submitBackground(ticket, controller.signal, update, op, body, headers, receipts)
@@ -336,7 +337,9 @@ export function useJobs(
       const error = aborted
         ? resumable
           ? tr('已停止等待。后台任务仍可能计费，可在队列中查询原任务。')
-          : tr('已停止等待。OpenAI 可能仍会完成请求并计费。')
+          : !submitted
+            ? tr('请求已取消，尚未提交生图。')
+            : tr('已停止等待。OpenAI 可能仍会完成请求并计费。')
         : describeError(e)
       const ex = e as { status?: number; code?: string; requestId?: string }
       if (submitted && !received && !resumable)

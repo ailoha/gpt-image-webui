@@ -273,7 +273,7 @@ export default function App(session: SessionProps) {
   }, [model])
   useEffect(() => {
     function cleanup() {
-      setStorageIssue(tr('未确认临时文件已删除。上传的文件已设置为一小时到期。'))
+      setStorageIssue(tr('未能确认临时文件已删除，文件已设置自动到期。'))
     }
     window.addEventListener('cleanup-pending', cleanup)
     return () => {
@@ -1162,6 +1162,7 @@ export default function App(session: SessionProps) {
         )}
         {panel === 'prompts' && (
           <Prompts
+            privateUploads={canRunInBackground}
             ready={account.ready}
             publicSite={open}
             draft={draft}

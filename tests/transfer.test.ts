@@ -61,7 +61,8 @@ test('the browser sends bounded parts and no keys, preserves original dimensions
     calls.push(url)
     if (url === '/api/studio?op=upload') {
       assert.equal(submitted, false)
-      parts.push((init.body as Blob).size)
+      assert(init.body instanceof ArrayBuffer)
+      parts.push(init.body.byteLength)
       assert.equal(h.get('x-image-bytes'), String(length))
       if (parts.length === 1) return Response.json({ next: 'signed-part' })
       assert.equal(h.get('x-image-part'), 'signed-part')

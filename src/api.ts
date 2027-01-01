@@ -32,6 +32,7 @@ export type Reference = File | string
 
 export type ApiContext = {
   publicSite?: boolean
+  privateUploads?: boolean
   onSubmit?: () => void
   clientId?: string
   backgroundSend?: (
@@ -331,6 +332,7 @@ export class RequestError extends Error {
 }
 
 const codes = new Set([
+  'reference_unavailable',
   'invalid_api_key',
   'insufficient_quota',
   'billing_hard_limit_reached',
@@ -370,6 +372,8 @@ export function apiError(status: number, body: unknown, checking = false) {
   const err = payload.error ? record(payload.error) : payload
   let message = tr('请求失败，请检查设置后再试。')
   if (err.code === 'login_required') message = tr('登录已过期，请重新登录。')
+  else if (err.code === 'reference_unavailable')
+    message = tr('未能读取全部参考图，未发出生图请求。请重新添加参考图。')
   else if (err.code === 'not_configured') message = tr('网站尚未配置有效的 OpenAI 密钥。')
   else if (err.code === 'public_restriction' || err.code === 'private_only')
     message = tr('公开站点限单张和标准审核。请使用本地参考图，关闭续编、远程引用和模型自定义。')
@@ -422,9 +426,12 @@ export async function callApi<T extends { meta: ApiMeta }>(
       'images/edits': 'edit',
       responses: 'chat',
     }[path]
-    if (body) body = await prepare(body, signal, receipts, options.publicSite)
+    if (body)
+      body = await prepare(body, signal, receipts, options.publicSite, options.privateUploads, clientId)
     const headers = new Headers({ ...webHeaders, 'X-Client-Request-Id': clientId })
     if (typeof body === 'string') headers.set('Content-Type', 'application/json')
+    if (!options.backgroundSend && options.privateUploads && receipts.length)
+      headers.set('X-Image-Uploads', JSON.stringify(receipts))
     signal.throwIfAborted()
     options.onSubmit?.()
     const res =
@@ -456,6 +463,12 @@ export async function callApi<T extends { meta: ApiMeta }>(
         : new RequestError(
             error instanceof TransferError ? error.message : tr('无法连接网站或连接中断，请检查网络。'),
           )
+    if (error instanceof TransferError) {
+      failure.status = error.status
+      failure.code = error.code
+      failure.param = error.param
+      failure.requestId = error.requestId
+    }
     failure.requestId ??= requestId
     failure.clientId = clientId
     throw failure
