@@ -73,6 +73,8 @@ type Props = {
   pickReferences?: () => void
   queued?: boolean
   chat?: boolean
+  demo?: boolean
+  previewing?: boolean
   publicSite?: boolean
   background?: boolean
 }
@@ -91,6 +93,8 @@ export function Composer({
   pickReferences,
   queued = false,
   chat = false,
+  demo = false,
+  previewing = false,
   publicSite = false,
   background = false,
 }: Props) {
@@ -102,7 +106,7 @@ export function Composer({
   const refs = draft.references ?? images
   const encrypted = !!draft.encrypted_edit_state
   const firstSize = useDimensions(refs[0])
-  const still = encrypted || !!draft.strictMask
+  const still = demo || encrypted || !!draft.strictMask
   const [sizeReset, setSizeReset] = useState(0)
   const stillSize = useRef(defaults.size)
   const [help, setHelp] = useState(false)
@@ -118,7 +122,7 @@ export function Composer({
   const { output_format: format } = s
   const gif = format === 'gif',
     svg = format === 'svg'
-  const noStream = background || gif || svg || s.n > 1 || chat || encrypted
+  const noStream = demo || background || gif || svg || s.n > 1 || chat || encrypted
   const fieldError = useMemo(
     () => validate(s, 'x', refs, draft.markup, mask),
     [s, refs, draft.markup, mask, language()],
@@ -188,7 +192,11 @@ export function Composer({
             <textarea
               id="prompt"
               value={prompt}
-              placeholder={tr('描述画面中的主体、场景、光线和风格…')}
+              placeholder={
+                demo
+                  ? tr('可以试写提示词。预览始终使用选中的示例图。')
+                  : tr('描述画面中的主体、场景、光线和风格…')
+              }
               onChange={(e) => {
                 const units = Array.from(e.target.value)
                 if (units.length > 32000) notify(tr('最多保留前 32,000 个字符'))
@@ -345,7 +353,7 @@ export function Composer({
                   }
                 />
               </div>
-              {pro && (
+              {pro && !demo && (
                 <>
                   <div className="pair">
                     <Select
@@ -521,16 +529,18 @@ export function Composer({
                 </div>
               )}
               <p className="muted">
-                {gif
-                  ? tr('GIF 需要项目权限。建议自动尺寸，在提示词中描述运动和循环方式。')
-                  : svg
-                    ? tr('SVG 需要项目权限，每次限一张，矢量化另计费。推理档位取决于编写模型。')
-                    : background
-                      ? tr('后台生成只返回成图。如需流式预览，请在设置中关闭后台生成。')
-                      : chat || encrypted
-                        ? tr('此模式限单张，暂不使用流式预览。')
-                        : tr('单张静态图可选 1–3 张预览，每张约 $0.003。') +
-                          (pro ? tr('流式传输关闭预览时仅接收成图。') : '')}
+                {demo
+                  ? tr('预览只应用尺寸、格式和压缩设置。')
+                  : gif
+                    ? tr('GIF 需要项目权限。建议自动尺寸，在提示词中描述运动和循环方式。')
+                    : svg
+                      ? tr('SVG 需要项目权限，每次限一张，矢量化另计费。推理档位取决于编写模型。')
+                      : background
+                        ? tr('后台生成只返回成图。如需流式预览，请在设置中关闭后台生成。')
+                        : chat || encrypted
+                          ? tr('此模式限单张，暂不使用流式预览。')
+                          : tr('单张静态图可选 1–3 张预览，每张约 $0.003。') +
+                            (pro ? tr('流式传输关闭预览时仅接收成图。') : '')}
               </p>
             </div>
           )}
@@ -542,20 +552,26 @@ export function Composer({
           {tr('停止等待')}
         </button>
       ) : (
-        <button className="primary generate" disabled={!!error} onClick={run}>
-          <Sparkles />
-          {queued
-            ? tr('加入队列')
-            : chat
-              ? tr('发送消息')
-              : refs.length || draft.previous_request_id
-                ? tr('编辑图像')
-                : tr('生成图像')}
+        <button className="primary generate" disabled={!!error || previewing} onClick={run}>
+          {previewing ? <LoaderCircle className="spin" /> : <Sparkles />}
+          {demo
+            ? tr('预览示例图')
+            : queued
+              ? tr('加入队列')
+              : chat
+                ? tr('发送消息')
+                : refs.length || draft.previous_request_id
+                  ? tr('编辑图像')
+                  : tr('生成图像')}
           <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} ↵</kbd>
         </button>
       )}
       <div className="price">
-        {busy ? (
+        {demo ? (
+          <button onClick={() => setHelp(true)}>
+            {tr('免费预览 · 查看模型与费用说明')} <Info />
+          </button>
+        ) : busy ? (
           tr('停止等待后，已提交的任务仍可能计费。')
         ) : (
           <>

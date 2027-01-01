@@ -21,8 +21,11 @@
     "test:workspace": "node tests/workspace.mjs",
     "test:languages": "node tests/languages.mjs",
     "test:ui": "npm run test:browser && npm run test:editor && npm run test:portfolio && npm run test:conversation && npm run test:workspace && npm run test:languages && npm run test:recovery",
-    "check": "npm test && npm run build && npm run test:ui",
-    "test:recovery": "node tests/recovery.mjs"
+    "check": "npm test && npm run build && npm run test:ui && npm run build:demo && npm run test:demo",
+    "test:recovery": "node tests/recovery.mjs",
+    "build:demo": "tsc -p demo/tsconfig.json && vite build demo",
+    "preview:demo": "vite preview demo",
+    "test:demo": "node tests/demo.mjs"
   },
   "dependencies": {
     "@vercel/blob": "^3.0.1",

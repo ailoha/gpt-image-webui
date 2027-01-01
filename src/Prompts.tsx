@@ -83,6 +83,7 @@ export default function Prompts({
   auto,
   toggle,
   pro,
+  demo = false,
   limitsEnabled,
   publicSite,
   blocked,
@@ -96,6 +97,7 @@ export default function Prompts({
   auto: boolean
   toggle: (b: boolean) => void
   pro: boolean
+  demo?: boolean
   limitsEnabled: boolean
   publicSite: boolean
   blocked: string
@@ -131,6 +133,7 @@ export default function Prompts({
     include(!!v.settings)
   }
   async function optimize() {
+    if (demo) return
     if (!model) return warn(tr('请选择主模型。'))
     if (mode === '看图反推' && !draft.images.length) return warn(tr('请先在创作台添加本地参考图。'))
     if (!text.trim() && mode !== '看图反推') return warn(tr('请先输入提示词。'))
@@ -175,7 +178,7 @@ export default function Prompts({
     <Modal title={tr('提示词工作室')} wide onClose={close}>
       <div className="wk-stack">
         <div className="wk-tabs">
-          {(pro ? ['模板', '结构化', 'AI 助手', '草稿'] : ['模板', '草稿']).map((t) => (
+          {(pro ? ['模板', '结构化', ...(demo ? [] : ['AI 助手']), '草稿'] : ['模板', '草稿']).map((t) => (
             <button
               key={t}
               aria-pressed={tab === t}

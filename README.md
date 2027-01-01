@@ -4,7 +4,9 @@
 
 A self-hosted studio for GPT Image 2.6. Generate 4K images, edit with references and masks, and keep an encrypted gallery in your browser. Run it on Vercel with your own OpenAI project. No database or separate auth service required.
 
-[Open the maintainer’s private instance](https://gpt-image.ailoha.com) · [Deploy your own](#deploy-on-vercel) · [Local development](#local-development)
+[Try the live demo](https://gpt-image-demo.ailoha.com) · [Deploy your own](#deploy-on-vercel) · [Local development](#local-development)
+
+**No sign-in or API key needed for the demo.** Pick a sample, choose a size and format, then select **Preview sample**. Your browser crops and resizes the sample. Prompts and references stay on your device and do not change the image. You can try the gallery, downloads and mobile photo saving without spending OpenAI credits.
 
 ![The studio in English with a prompt, resolution presets and the inspiration gallery](docs/studio-en.jpg)
 
@@ -117,6 +119,14 @@ The browser calls the same origin. Vercel Functions authenticate each request, c
 - Drafts, usage and preferences are local. The gallery passphrase protects saved gallery data and parked jobs. It does not encrypt exports, drafts or browser settings. The old version’s browser keys are never imported. Use **Remove old key** on the original domain if needed.
 - Stopping a job cannot guarantee cancellation upstream. Verify charges before retrying. Hosting limits and API availability vary. Restrict deployment access and collection of personal data to your needs.
 
+## Host a static demo
+
+Import this repository as a separate Vercel project. Choose `demo` as the **Root Directory**, select **Other** as the framework and include source files outside the root directory. Keep environment variables empty. The demo builds from the same UI and examples as the full studio. It has no API functions, login or background worker.
+
+On the full studio, `ALLOW_PUBLIC_ACCESS=true` with no password or GitHub credentials opens the workspace. Leaving the API key empty disables generation. A placeholder key can still cause the server to send prompts and images to OpenAI before authentication fails. With a valid key, visitors spend the owner's credits.
+
+To try it locally with Node.js 24, run `npm ci`, `npm run build:demo` and `npm run preview:demo` from the repository root. Run `npm run test:demo` after building to check the static site in Chrome.
+
 ## Local development
 
 Use Node.js 24 and npm. Copy the example configuration and fill in your own key and password in `.env.local`.
@@ -137,4 +147,4 @@ npm run build
 npm run preview
 ```
 
-`npm run check` runs the unit tests, production build and Chrome browser suites with simulated providers. It requires Chrome but no API key. Vercel runs the unit tests and build. See the [API guide](docs/api.md) and [workflow guide](docs/workflows.md) in Chinese for parameter examples and editing workflows.
+`npm run check` runs the unit tests, both builds and Chrome browser suites with simulated providers. It requires Chrome but no API key. Vercel runs the unit tests and build. See the [API guide](docs/api.md) and [workflow guide](docs/workflows.md) in Chinese for parameter examples and editing workflows.

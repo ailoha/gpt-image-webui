@@ -1058,5 +1058,18 @@
   "暂未写入作品库。请先下载原图，释放空间或解锁作品库后，在提交 24 小时内返回取回。": "No se guardó en la galería. Descarga el original. Libera espacio o desbloquea la galería y vuelve en las 24 horas siguientes al envío.",
   "请先解锁作品库，再提交或取回后台任务。": "Desbloquea la galería para enviar o recuperar tareas en segundo plano.",
   "后台结果可在提交后 24 小时内取回，请及时下载。": "Descarga los resultados en las 24 horas siguientes al envío.",
-  "未保存": "Sin guardar"
+  "未保存": "Sin guardar",
+  "交互演示": "Demo interactiva",
+  "使用内置示例图在本机预览，无需登录或 API 密钥。": "Prueba las imágenes de ejemplo en tu navegador. No necesitas iniciar sesión ni usar una clave de API.",
+  "演示": "Demo",
+  "仅在本机预览内置示例。提示词和图片不会上传。": "Prueba imágenes de ejemplo en el navegador. Tus instrucciones e imágenes se quedan en este dispositivo.",
+  "部署自己的站点": "Despliega tu sitio",
+  "清除这个浏览器中的所有演示作品、模板和偏好？此操作无法撤销。": "¿Eliminar todas las imágenes de la demo, las plantillas y las preferencias de este navegador? No se puede deshacer.",
+  "无法预览示例图，请缩小尺寸或重新加载页面。": "No se pudo mostrar la vista previa. Reduce el tamaño o vuelve a cargar la página.",
+  "示例预览": "Vista previa del ejemplo",
+  "演示作品和偏好只保存在此浏览器中。": "Las imágenes de la demo y las preferencias solo se guardan en este navegador.",
+  "可以试写提示词。预览始终使用选中的示例图。": "Prueba a escribir una instrucción. La vista previa usa la imagen de ejemplo seleccionada.",
+  "预览只应用尺寸、格式和压缩设置。": "Solo se aplican el tamaño, el formato y la compresión a la vista previa.",
+  "预览示例图": "Ver ejemplo",
+  "免费预览 · 查看模型与费用说明": "Vista previa gratuita · Modelos y precios"
 }
