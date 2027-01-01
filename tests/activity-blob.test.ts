@@ -120,7 +120,7 @@ test('an update before head cannot be overwritten with an older body', async (t)
 test('a weak metadata version cannot trigger an unconditional overwrite', async (t) => {
   const { store, state, versions, rows } = storage(t)
   state.weak = state.weakHead = true
-  await assert.rejects(history(cfg, store, true), /Missing version/)
+  await assert.rejects(history(cfg, store, { forUpdate: true }), /Missing version/)
   assert.deepEqual(versions, [])
   assert.equal(rows.length, 1)
 })
